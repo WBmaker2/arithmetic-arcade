@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f1222">
+  <title>페이지를 찾을 수 없어요 · 사칙연산 아케이드</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --text: #f2f4ff;
+      --muted: #a7aedb;
+      --mint: #5ee0b5;
+      --surface: #1b2040;
+      --line: #343b6b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+      color: var(--text);
+      background: radial-gradient(900px 600px at 50% -15%, #2a3160 0%, transparent 62%), linear-gradient(180deg, #0f1222, #090b16);
+      text-align: center;
+    }
+    .code { margin: 0; font-size: clamp(64px, 20vw, 110px); font-weight: 900; color: var(--mint); line-height: 1; }
+    h1 { margin: 12px 0 6px; font-size: clamp(24px, 7vw, 34px); }
+    p { margin: 0 0 24px; color: var(--muted); }
+    a {
+      display: inline-block;
+      min-height: 54px;
+      padding: 0 24px;
+      line-height: 54px;
+      border-radius: 14px;
+      background: linear-gradient(180deg, #83f2cb, var(--mint));
+      color: #05291f;
+      font-weight: 800;
+      text-decoration: none;
+      box-shadow: 0 6px 0 #1f8f6d;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="code">404</p>
+    <h1>페이지를 찾을 수 없어요</h1>
+    <p>주소가 바뀌었거나 없는 페이지예요.</p>
+    <a id="home" href="/">사칙연산 아케이드로 돌아가기</a>
+  </main>
+  <script>
+    // GitHub Pages 프로젝트 사이트에서는 첫 경로가 저장소 이름이다.
+    const base = location.pathname.split('/').filter(Boolean)[0];
+    if (base) document.querySelector('#home').href = `/${base}/`;
+  </script>
+</body>
+</html>

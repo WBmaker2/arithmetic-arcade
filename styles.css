@@ -402,6 +402,8 @@ button { cursor: pointer; }
   text-underline-offset: 3px;
 }
 
+.actions .linkish + .linkish { margin-top: -6px; }
+
 .overlay {
   position: fixed;
   inset: 0;
