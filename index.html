@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1222">
+  <meta name="description" content="제한 시간 안에 사칙연산을 풀며 콤보를 쌓는 암산 아케이드 게임">
+  <title>사칙연산 아케이드</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">본문으로 건너뛰기</a>
+  <p class="banner" id="banner" role="status" hidden></p>
+
+  <main class="app" id="main" tabindex="-1">
+    <section class="screen screen--home" data-screen="home" aria-labelledby="home-title">
+      <div class="panel">
+        <p class="eyebrow">암산 스피드 게임</p>
+        <h1 class="logo" id="home-title">사칙연산<br><span>아케이드</span></h1>
+        <p class="best">
+          <span class="best__label">최고 점수</span>
+          <strong class="best__value" id="home-best">—</strong>
+        </p>
+        <p class="muted" id="home-stats">아직 기록이 없어요</p>
+        <div class="actions">
+          <button class="btn btn--primary btn-pulse" id="btn-start" type="button" data-focus>
+            <span aria-hidden="true">▶</span> 시작
+          </button>
+          <button class="btn" id="btn-practice" type="button">연습 모드</button>
+          <div class="actions__row">
+            <button class="btn btn--ghost" id="btn-records" type="button">기록</button>
+            <button class="btn btn--ghost" id="btn-settings" type="button">설정</button>
+          </div>
+          <button class="linkish" id="btn-updates" type="button">업데이트 내역</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen screen--game" data-screen="game" hidden aria-labelledby="game-title">
+      <h2 class="sr-only" id="game-title" tabindex="-1" data-focus>게임 진행 중</h2>
+      <header class="hud">
+        <p class="hud__cell"><span class="hud__label">레벨</span><strong id="hud-level">1</strong></p>
+        <p class="hud__cell">
+          <span class="sr-only">라이프</span>
+          <span id="hud-lives" role="img" aria-label="라이프 3개">❤❤❤</span>
+        </p>
+        <p class="hud__cell">
+          <span class="sr-only">남은 시간</span>
+          <strong id="hud-time">9.5</strong><span class="hud__unit" id="hud-time-unit">초</span>
+        </p>
+        <button class="icon-btn" id="btn-pause" type="button" aria-label="일시정지">❚❚</button>
+      </header>
+      <div class="timebar" aria-hidden="true">
+        <span class="timebar__fill" id="timebar-fill"></span>
+      </div>
+      <p class="scoreline">
+        <span>콤보 <strong id="hud-combo">×1</strong></span>
+        <span>점수 <strong id="hud-score">0</strong></span>
+      </p>
+      <div class="card" id="problem-card">
+        <p class="problem" id="problem-text" aria-live="polite" aria-atomic="true">준비…</p>
+        <output class="answer is-empty" id="answer-display" aria-label="입력한 답">—</output>
+        <p class="feedback" id="feedback" hidden></p>
+      </div>
+      <div class="keypad" id="keypad" role="group" aria-label="숫자 키패드" aria-describedby="problem-text">
+        <button class="key" type="button" data-key="1">1</button>
+        <button class="key" type="button" data-key="2">2</button>
+        <button class="key" type="button" data-key="3">3</button>
+        <button class="key" type="button" data-key="4">4</button>
+        <button class="key" type="button" data-key="5">5</button>
+        <button class="key" type="button" data-key="6">6</button>
+        <button class="key" type="button" data-key="7">7</button>
+        <button class="key" type="button" data-key="8">8</button>
+        <button class="key" type="button" data-key="9">9</button>
+        <button class="key" type="button" data-key="back" aria-label="한 글자 지우기">⌫</button>
+        <button class="key" type="button" data-key="0">0</button>
+        <button class="key key--submit" type="button" data-key="submit" aria-label="정답 제출">✓</button>
+      </div>
+      <div class="countdown" id="countdown" hidden aria-hidden="true">
+        <span id="countdown-value">3</span>
+      </div>
+    </section>
+
+    <section class="screen screen--result" data-screen="result" hidden aria-labelledby="result-title">
+      <div class="panel">
+        <p class="badge" id="result-badge" hidden>새 최고 점수!</p>
+        <h2 class="title" id="result-title" tabindex="-1" data-focus>게임 오버!</h2>
+        <dl class="stats">
+          <div class="stats__row"><dt>점수</dt><dd id="result-score">0</dd></div>
+          <div class="stats__row"><dt>최고 콤보</dt><dd id="result-combo">×0</dd></div>
+          <div class="stats__row"><dt>정답률</dt><dd id="result-accuracy">0%</dd></div>
+          <div class="stats__row"><dt>도달 레벨</dt><dd id="result-level">1</dd></div>
+          <div class="stats__row" id="result-best-row"><dt>최고 점수</dt><dd id="result-best">—</dd></div>
+        </dl>
+        <div class="actions">
+          <button class="btn btn--primary btn-pulse" id="btn-restart" type="button">다시 시작</button>
+          <button class="btn btn--ghost" id="btn-home" type="button">홈으로</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen screen--records" data-screen="records" hidden aria-labelledby="records-title">
+      <div class="panel">
+        <h2 class="title title--sm" id="records-title" tabindex="-1" data-focus>기록</h2>
+        <p class="muted" id="records-empty">아직 기록이 없어요. 첫 판을 시작해 보세요!</p>
+        <ol class="records" id="records-list"></ol>
+        <button class="btn btn--ghost" id="btn-records-back" type="button">홈으로</button>
+      </div>
+    </section>
+
+    <section class="screen screen--settings" data-screen="settings" hidden aria-labelledby="settings-title">
+      <div class="panel">
+        <h2 class="title title--sm" id="settings-title" tabindex="-1" data-focus>설정</h2>
+        <form class="settings" id="settings-form">
+          <label class="row">
+            <span>효과음</span>
+            <input type="checkbox" name="sound">
+          </label>
+          <label class="row">
+            <span>어려움 모드 <small>제한 시간 70%</small></span>
+            <input type="checkbox" name="hardMode">
+          </label>
+          <fieldset class="fieldset">
+            <legend>연습 모드 연산</legend>
+            <label class="chip"><input type="checkbox" name="ops" value="+" checked> 덧셈</label>
+            <label class="chip"><input type="checkbox" name="ops" value="-" checked> 뺄셈</label>
+            <label class="chip"><input type="checkbox" name="ops" value="×"> 곱셈</label>
+            <label class="chip"><input type="checkbox" name="ops" value="÷"> 나눗셈</label>
+          </fieldset>
+          <div class="actions">
+            <button class="btn btn--primary" type="submit">저장</button>
+            <button class="btn btn--ghost" type="button" id="btn-settings-back">홈으로</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <div class="overlay" id="pause-overlay" hidden>
+    <div class="overlay__panel" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+      <h2 class="title title--sm" id="pause-title">일시정지</h2>
+      <p class="muted">준비되면 계속 눌러요.</p>
+      <button class="btn btn--primary btn-pulse" id="btn-resume" type="button">계속하기</button>
+      <button class="btn btn--ghost" id="btn-quit" type="button">홈으로</button>
+    </div>
+  </div>
+
+  <dialog class="dialog" id="updates-dialog" aria-labelledby="updates-title">
+    <div class="dialog__body">
+      <h2 id="updates-title">업데이트 내역</h2>
+      <ol class="updates" id="updates-list"></ol>
+    </div>
+    <form method="dialog" class="dialog__actions">
+      <button class="btn btn--primary" value="close">닫기</button>
+    </form>
+  </dialog>
+
+  <p class="sr-only" id="live" role="status" aria-live="polite" aria-atomic="true"></p>
+</body>
+</html>
