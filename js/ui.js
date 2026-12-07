@@ -51,6 +51,14 @@ export function createUI(root = document) {
     versusResult2: $('#versus-result-2'),
     recordsList: $('#records-list'),
     recordsEmpty: $('#records-empty'),
+    recordsPlays: $('#records-plays'),
+    recordsAccuracy: $('#records-accuracy'),
+    recordsCombo: $('#records-combo'),
+    recordsDaily: $('#records-daily'),
+    recordsVersus: $('#records-versus'),
+    mistakesList: $('#mistakes-list'),
+    mistakesEmpty: $('#mistakes-empty'),
+    btnMistakesPractice: $('#btn-mistakes-practice'),
     reportRange: $('#report-range'),
     reportPlays: $('#report-plays'),
     reportCorrect: $('#report-correct'),
@@ -188,7 +196,7 @@ export function createUI(root = document) {
     setNumberMode(mode) {
       const symbol = { negative: '-', decimal: '.', fraction: '/' }[mode];
       for (const key of els.extraKeys) {
-        key.hidden = key.dataset.key !== symbol;
+        key.hidden = mode === 'review' ? false : key.dataset.key !== symbol;
       }
     },
 
@@ -301,6 +309,47 @@ export function createUI(root = document) {
         item.append(rank, score, meta);
         els.recordsList.append(item);
       });
+    },
+
+    renderRecordsSummary({ stats, dailyBest = 0, versus = { wins: [0, 0], plays: 0 } }) {
+      const answered = stats.totalCorrect + stats.totalWrong;
+      els.recordsPlays.textContent = `${stats.plays}판`;
+      els.recordsAccuracy.textContent = `${answered ? Math.round((stats.totalCorrect / answered) * 100) : 0}%`;
+      els.recordsCombo.textContent = `×${stats.bestCombo}`;
+      els.recordsDaily.textContent = `${formatScore(dailyBest)}점`;
+      els.recordsVersus.textContent = versus.plays > 0
+        ? `${versus.plays}판 (${versus.wins[0]}:${versus.wins[1]})`
+        : '0판';
+    },
+
+    renderMistakes(list) {
+      els.mistakesList.replaceChildren();
+      els.mistakesEmpty.hidden = list.length > 0;
+      els.btnMistakesPractice.hidden = list.length === 0;
+      els.btnMistakesPractice.textContent = `오답 ${list.length}개 다시 풀기`;
+
+      const shown = list.slice(-6).reverse();
+      for (const item of shown) {
+        const row = document.createElement('li');
+        row.className = 'mistake';
+
+        const problem = document.createElement('span');
+        problem.textContent = `${item.a} ${item.op} ${item.b} = ?`;
+
+        const given = document.createElement('span');
+        given.className = 'mistake__given';
+        given.textContent = item.given ? `내 답 ${item.given}` : '시간 초과';
+
+        row.append(problem, given);
+        els.mistakesList.append(row);
+      }
+
+      if (list.length > shown.length) {
+        const more = document.createElement('li');
+        more.className = 'mistake mistake--more';
+        more.textContent = `외 ${list.length - shown.length}개`;
+        els.mistakesList.append(more);
+      }
     },
 
     renderBadges(achievements, unlocked = {}) {

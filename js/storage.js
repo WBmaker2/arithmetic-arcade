@@ -10,6 +10,7 @@ const SOUND_THEMES = ['classic', 'soft', 'retro'];
 const MAX_SCORES = 5;
 const MAX_DAYS = 14;
 const MAX_DAILY = 30;
+const MAX_MISTAKES = 20;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export const DEFAULT_DATA = {
@@ -30,6 +31,7 @@ export const DEFAULT_DATA = {
   versus: { wins: [0, 0], plays: 0 },
   achievements: {},
   streak: { lastDate: '', days: 0, best: 0 },
+  mistakes: [],
 };
 
 function clone(value) {
@@ -60,6 +62,42 @@ function normalizeScore(entry) {
 
 function byDate(a, b) {
   return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+}
+
+function normalizeMistake(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const op = OPS.includes(entry.op) ? entry.op : null;
+  const answer = Number(entry.answer);
+  if (!op || !Number.isFinite(answer)) return null;
+
+  const problem = {
+    a: entry.a,
+    b: entry.b,
+    op,
+    answer,
+    kind: ['integer', 'decimal', 'fraction'].includes(entry.kind) ? entry.kind : 'integer',
+    level: Math.max(1, clampCount(entry.level)),
+    given: typeof entry.given === 'string' ? entry.given.slice(0, 8) : '',
+    date: DATE_PATTERN.test(entry.date ?? '') ? entry.date : '',
+  };
+
+  if (problem.kind === 'fraction') {
+    problem.numerator = Number(entry.numerator);
+    problem.denominator = Number(entry.denominator);
+    if (!Number.isFinite(problem.numerator) || !(problem.denominator > 0)) return null;
+  }
+
+  return problem;
+}
+
+function normalizeMistakes(value) {
+  if (!Array.isArray(value)) return [];
+  const map = new Map();
+  for (const entry of value) {
+    const problem = normalizeMistake(entry);
+    if (problem) map.set(`${problem.a}${problem.op}${problem.b}`, problem);
+  }
+  return [...map.values()].slice(-MAX_MISTAKES);
 }
 
 function normalizeDailyStats(value) {
@@ -160,6 +198,8 @@ export function normalize(raw) {
     best: clampCount(streak.best),
   };
 
+  data.mistakes = normalizeMistakes(raw.mistakes);
+
   return data;
 }
 
@@ -252,6 +292,37 @@ export function createStore({
     },
     getStreak() {
       return clone(read().streak);
+    },
+    getMistakes() {
+      return clone(read().mistakes);
+    },
+    addMistakes(list, date = today()) {
+      const data = read();
+      const map = new Map(data.mistakes.map((item) => [`${item.a}${item.op}${item.b}`, item]));
+      for (const entry of list ?? []) {
+        const problem = normalizeMistake({ ...entry, date });
+        if (problem) map.set(`${problem.a}${problem.op}${problem.b}`, problem);
+      }
+      data.mistakes = [...map.values()].slice(-MAX_MISTAKES);
+      persist();
+      return clone(data.mistakes);
+    },
+    clearMistakes() {
+      read().mistakes = [];
+      persist();
+    },
+    resetProgress() {
+      const data = read();
+      data.highScores = [];
+      data.stats = { ...DEFAULT_DATA.stats };
+      data.dailyStats = [];
+      data.daily = {};
+      data.versus = { wins: [0, 0], plays: 0 };
+      data.achievements = {};
+      data.streak = { lastDate: '', days: 0, best: 0 };
+      data.mistakes = [];
+      persist();
+      return clone(data);
     },
     bestScore() {
       return read().highScores[0]?.score ?? 0;

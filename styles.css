@@ -173,6 +173,34 @@ button { cursor: pointer; }
 }
 .btn--primary:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--mint-shadow); }
 .btn--ghost { background: transparent; }
+.btn--danger {
+  background: transparent;
+  border-color: var(--coral);
+  color: var(--coral);
+}
+
+.mistakes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mistake {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.mistake__given { color: var(--muted); font-size: 13px; }
+.mistake--more { justify-content: center; color: var(--muted); font-size: 13px; }
 
 .btn-pulse { animation: pulse-ring 2.4s ease-out infinite; }
 @keyframes pulse-ring {

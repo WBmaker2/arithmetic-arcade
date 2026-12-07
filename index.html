@@ -158,8 +158,20 @@
     <section class="screen screen--records" data-screen="records" hidden aria-labelledby="records-title">
       <div class="panel">
         <h2 class="title title--sm" id="records-title" tabindex="-1" data-focus>기록</h2>
+        <dl class="stats">
+          <div class="stats__row"><dt>총 플레이</dt><dd id="records-plays">0판</dd></div>
+          <div class="stats__row"><dt>누적 정답률</dt><dd id="records-accuracy">0%</dd></div>
+          <div class="stats__row"><dt>최고 콤보</dt><dd id="records-combo">×0</dd></div>
+          <div class="stats__row"><dt>일일 도전 최고</dt><dd id="records-daily">0점</dd></div>
+          <div class="stats__row"><dt>2인 대전</dt><dd id="records-versus">0판</dd></div>
+        </dl>
+        <h3 class="section-title">최고 점수</h3>
         <p class="muted" id="records-empty">아직 기록이 없어요. 첫 판을 시작해 보세요!</p>
         <ol class="records" id="records-list"></ol>
+        <h3 class="section-title">오답 노트</h3>
+        <p class="muted" id="mistakes-empty">틀린 문제가 없어요. 잘하고 있어요!</p>
+        <ul class="mistakes" id="mistakes-list"></ul>
+        <button class="btn" id="btn-mistakes-practice" type="button" hidden>오답 모아서 풀기</button>
         <h3 class="section-title" id="badges-title">배지</h3>
         <p class="muted" id="badges-empty">아직 모은 배지가 없어요.</p>
         <ul class="badge-list" id="badge-list" aria-labelledby="badges-title"></ul>
@@ -229,6 +241,7 @@
           <div class="actions">
             <button class="btn btn--primary" type="submit">저장</button>
             <button class="btn btn--ghost" type="button" id="btn-settings-back">홈으로</button>
+            <button class="btn btn--danger" type="button" id="btn-reset">모든 기록 지우기</button>
           </div>
         </form>
       </div>

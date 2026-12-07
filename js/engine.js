@@ -218,7 +218,9 @@ export function createGame({
         : options.hardMode === true
           ? 0.7
           : 1,
-      queue: Array.isArray(options.problems) ? options.problems.map((item) => ({ ...item })) : null,
+      queue: Array.isArray(options.problems)
+        ? options.problems.map((item, index) => ({ ...item, id: index + 1 }))
+        : null,
     };
     if (session.queue) session.maxProblems = session.queue.length;
     generator = createGenerator({ rng: options.rng ?? rng });

@@ -1,6 +1,6 @@
 // 오프라인 플레이를 위한 서비스 워커.
-// 파일을 고칠 때마다 VERSION을 올려야 새 버전이 설치된다.
-const VERSION = '2026-12-07.5';
+// 네트워크 우선: 온라인에서는 항상 최신 파일을 쓰고, 오프라인일 때만 캐시로 대신한다.
+const VERSION = '2026-12-08.1';
 const CACHE = `arithmetic-arcade-${VERSION}`;
 const ASSETS = [
   './',
@@ -50,21 +50,19 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.match(request, { ignoreSearch: true }).then((cached) => {
-      if (cached) return cached;
-
-      return fetch(request)
-        .then((response) => {
-          if (response.ok && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => {
-          if (request.mode === 'navigate') return caches.match('./index.html');
-          return Response.error();
-        });
-    }),
+    fetch(request)
+      .then((response) => {
+        if (response.ok && response.type === 'basic') {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      })
+      .catch(async () => {
+        const cached = await caches.match(request, { ignoreSearch: true });
+        if (cached) return cached;
+        if (request.mode === 'navigate') return caches.match('./index.html');
+        return Response.error();
+      }),
   );
 });

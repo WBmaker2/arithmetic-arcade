@@ -362,11 +362,11 @@ test('복습 모드는 받은 문제만 순서대로 내고 끝난다', () => {
   h.advance(COUNTDOWN_MS);
 
   assert.equal(h.game.getState().timeLimitMs, 0);
-  assert.equal(h.game.getState().problem.id, 801);
+  assert.equal(h.game.getState().problem.answer, 5);
 
   h.game.submit('5');
   h.advance(FEEDBACK_CORRECT_MS);
-  assert.equal(h.game.getState().problem.id, 802);
+  assert.equal(h.game.getState().problem.answer, 3);
 
   h.game.submit('3');
   h.advance(FEEDBACK_CORRECT_MS);

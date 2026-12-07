@@ -32,6 +32,7 @@ let lastMode = 'arcade';
 let activeNumberMode = 'integer';
 let lastSummary = null;
 let lastMistakes = [];
+let reviewFromNotebook = false;
 
 function applyTheme(theme = settings.theme) {
   const resolved = theme === 'system' ? (themeMedia.matches ? 'light' : 'dark') : theme;
@@ -89,6 +90,12 @@ function renderHome() {
 
 function showRecords() {
   ui.renderRecords(store.getHighScores());
+  ui.renderRecordsSummary({
+    stats: store.getStats(),
+    dailyBest: Math.max(0, ...Object.values(store.getDaily()).map((entry) => entry.bestScore)),
+    versus: store.getVersus(),
+  });
+  ui.renderMistakes(store.getMistakes());
   ui.renderBadges(ACHIEVEMENTS, store.getAchievements());
   showScreen('records');
 }
@@ -102,7 +109,9 @@ function showReport() {
 }
 
 function modeForReview(problems) {
-  const kind = problems[0]?.kind;
+  const kinds = new Set(problems.map((problem) => problem.kind ?? 'integer'));
+  if (kinds.size > 1) return 'review';
+  const [kind] = kinds;
   if (kind === 'fraction') return 'fraction';
   if (kind === 'decimal') return 'decimal';
   return 'negative';
@@ -162,8 +171,10 @@ function press(key) {
     return;
   }
 
-  const symbol = { negative: '-', decimal: '.', fraction: '/' }[activeNumberMode];
-  if (!/^\d$/.test(key) && key !== symbol) return;
+  const symbols = activeNumberMode === 'review'
+    ? ['-', '.', '/']
+    : [{ negative: '-', decimal: '.', fraction: '/' }[activeNumberMode]];
+  if (!/^\d$/.test(key) && !symbols.includes(key)) return;
   if (game.getState().status !== 'playing') return;
   if (input.length >= 8) return;
 
@@ -378,6 +389,13 @@ function handleEvent(event) {
 
       resultOptions.newBadges = unlockBadges(summary);
       resultOptions.canReview = lastMistakes.length > 0 && lastMode !== 'versus';
+
+      if (lastMode !== 'versus') {
+        if (reviewFromNotebook) store.clearMistakes();
+        store.addMistakes(lastMistakes);
+      }
+      reviewFromNotebook = false;
+
       ui.renderResult(resultOptions);
       showScreen('result');
       break;
@@ -407,6 +425,12 @@ document.querySelector('#btn-restart').addEventListener('click', () => {
 document.querySelector('#btn-review').addEventListener('click', () => {
   if (lastMistakes.length) startGame('review', { problems: lastMistakes });
 });
+document.querySelector('#btn-mistakes-practice').addEventListener('click', () => {
+  const problems = store.getMistakes();
+  if (!problems.length) return;
+  reviewFromNotebook = true;
+  startGame('review', { problems });
+});
 document.querySelector('#btn-share').addEventListener('click', shareResult);
 document.querySelector('#btn-home').addEventListener('click', () => {
   game.abandon();
@@ -427,6 +451,14 @@ document.querySelector('#btn-settings').addEventListener('click', openSettings);
 document.querySelector('#btn-settings-back').addEventListener('click', () => {
   renderHome();
   showScreen('home');
+});
+document.querySelector('#btn-reset').addEventListener('click', () => {
+  const ok = window.confirm('점수, 배지, 오답 노트가 모두 지워져요. 설정은 그대로 남아요. 계속할까요?');
+  if (!ok) return;
+  store.resetProgress();
+  renderHome();
+  showScreen('home');
+  ui.announce('기록을 모두 지웠어요.');
 });
 document.querySelector('#btn-pause').addEventListener('click', togglePause);
 document.querySelector('#btn-resume').addEventListener('click', () => {

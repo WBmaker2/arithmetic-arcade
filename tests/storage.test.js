@@ -182,3 +182,43 @@ test('배지는 한 번만 풀린다', () => {
     'score-500': '2026-12-07',
   });
 });
+
+test('오답 노트는 중복을 합치고 최근 20개만 남긴다', () => {
+  const store = createStore({ backend: memoryBackend(), today: () => '2026-12-08' });
+  const mistake = (n) => ({ a: n, b: 2, op: '+', answer: n + 2, given: String(n + 3), kind: 'integer', level: 1 });
+
+  store.addMistakes([mistake(1), mistake(2)]);
+  store.addMistakes([mistake(1)]);
+  assert.equal(store.getMistakes().length, 2);
+  assert.equal(store.getMistakes()[0].date, '2026-12-08');
+
+  for (let i = 3; i <= 25; i += 1) store.addMistakes([mistake(i)]);
+  const kept = store.getMistakes();
+  assert.equal(kept.length, 20);
+  assert.equal(kept.at(-1).a, 25);
+
+  store.clearMistakes();
+  assert.deepEqual(store.getMistakes(), []);
+});
+
+test('기록 초기화는 설정은 두고 진행 기록만 지운다', () => {
+  const store = createStore({ backend: memoryBackend(), today: () => '2026-12-08' });
+  store.saveSettings({ theme: 'light', soundTheme: 'soft' });
+  store.recordPlay(play());
+  store.recordVersus(0);
+  store.recordDaily('2026-12-08', play());
+  store.unlockAchievements(['first-play']);
+  store.addMistakes([{ a: 1, b: 2, op: '+', answer: 3 }]);
+
+  store.resetProgress();
+
+  assert.equal(store.getSettings().theme, 'light');
+  assert.equal(store.getSettings().soundTheme, 'soft');
+  assert.deepEqual(store.getHighScores(), []);
+  assert.equal(store.getStats().plays, 0);
+  assert.deepEqual(store.getVersus(), { wins: [0, 0], plays: 0 });
+  assert.deepEqual(store.getDaily(), {});
+  assert.deepEqual(store.getAchievements(), {});
+  assert.deepEqual(store.getStreak(), { lastDate: '', days: 0, best: 0 });
+  assert.deepEqual(store.getMistakes(), []);
+});
