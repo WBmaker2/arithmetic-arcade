@@ -4,16 +4,25 @@ import { createUI } from './ui.js';
 import { createAudio } from './audio.js';
 import { UPDATES } from './updates.js';
 import { createSeededRng, seedFromString } from './generator.js';
-import { dateKey, summarizeWeek } from './report.js';
+import { activeStreak, dateKey, summarizeWeek } from './report.js';
 import { decodeSharedResult, encodeSharedResult } from './share.js';
+import { ACHIEVEMENTS, evaluateAchievements } from './achievements.js';
+
+const DIFFICULTIES = {
+  auto: { startLevel: 1, timeScale: 1 },
+  easy: { startLevel: 1, timeScale: 1.4 },
+  normal: { startLevel: 3, timeScale: 1 },
+  hard: { startLevel: 5, timeScale: 0.7 },
+};
 
 const ui = createUI(document);
 const game = createGame({ onEvent: handleEvent });
 const store = createStore();
 const settings = store.getSettings();
-const audio = createAudio({ enabled: settings.sound });
+const audio = createAudio({ enabled: settings.sound, theme: settings.soundTheme });
 const updatesDialog = document.querySelector('#updates-dialog');
 const sharedDialog = document.querySelector('#shared-dialog');
+const themeMedia = window.matchMedia('(prefers-color-scheme: light)');
 
 let screen = 'home';
 let input = '';
@@ -22,6 +31,20 @@ let autoPaused = false;
 let lastMode = 'arcade';
 let activeNumberMode = 'integer';
 let lastSummary = null;
+let lastMistakes = [];
+
+function applyTheme(theme = settings.theme) {
+  const resolved = theme === 'system' ? (themeMedia.matches ? 'light' : 'dark') : theme;
+  document.documentElement.dataset.theme = resolved;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute(
+    'content',
+    resolved === 'light' ? '#f3f5fd' : '#0f1222',
+  );
+}
+
+function difficultyOptions() {
+  return DIFFICULTIES[settings.difficulty] ?? DIFFICULTIES.auto;
+}
 
 function showScreen(name) {
   screen = name;
@@ -60,25 +83,42 @@ function renderHome() {
     best: store.bestScore(),
     stats: store.getStats(),
     dailyBest: today?.bestScore ?? 0,
+    streak: activeStreak(store.getStreak(), dateKey()),
   });
 }
 
 function showRecords() {
   ui.renderRecords(store.getHighScores());
+  ui.renderBadges(ACHIEVEMENTS, store.getAchievements());
   showScreen('records');
 }
 
 function showReport() {
-  ui.renderReport(summarizeWeek(store.getDailyStats(), dateKey(), 7));
+  ui.renderReport(
+    summarizeWeek(store.getDailyStats(), dateKey(), 7),
+    activeStreak(store.getStreak(), dateKey()),
+  );
   showScreen('report');
 }
 
-function startGame(mode = 'arcade') {
+function modeForReview(problems) {
+  const kind = problems[0]?.kind;
+  if (kind === 'fraction') return 'fraction';
+  if (kind === 'decimal') return 'decimal';
+  return 'negative';
+}
+
+function startGame(mode = 'arcade', extra = {}) {
   lastMode = mode;
   autoPaused = false;
   lastSummary = null;
+  lastMistakes = [];
   input = '';
-  activeNumberMode = mode === 'daily' ? 'integer' : settings.numberMode;
+
+  if (mode === 'daily') activeNumberMode = 'integer';
+  else if (mode === 'review') activeNumberMode = modeForReview(extra.problems ?? []);
+  else activeNumberMode = settings.numberMode;
+
   ui.renderAnswer('');
   ui.clearFeedback();
   ui.resetProblem();
@@ -86,17 +126,24 @@ function startGame(mode = 'arcade') {
   ui.setNumberMode(activeNumberMode);
   showScreen('game');
 
+  const difficulty = mode === 'daily' ? { startLevel: 1, timeScale: 1 } : difficultyOptions();
   const options = {
     mode,
-    hardMode: mode === 'daily' ? false : settings.hardMode,
     numberMode: activeNumberMode,
-    ops: mode === 'practice' ? settings.practiceOps : null,
+    ops: mode === 'practice' ? (extra.ops ?? settings.practiceOps) : null,
+    ...difficulty,
   };
 
   if (mode === 'daily') {
     // 모두 같은 문제를 풀도록 날짜를 시드로 쓴다.
     options.maxProblems = DAILY_PROBLEMS;
     options.rng = createSeededRng(seedFromString(dateKey()));
+  }
+
+  if (mode === 'review') {
+    options.problems = extra.problems ?? [];
+    options.startLevel = 1;
+    options.timeScale = 1;
   }
 
   game.start(options);
@@ -181,6 +228,25 @@ function quitFromPause() {
 function openSettings() {
   ui.fillSettings(settings);
   showScreen('settings');
+}
+
+function unlockBadges(summary) {
+  const data = {
+    stats: store.getStats(),
+    daily: store.getDaily(),
+    versus: store.getVersus(),
+    dailyStats: store.getDailyStats(),
+    streak: store.getStreak(),
+  };
+  const satisfied = evaluateAchievements({ summary, data, today: dateKey() });
+  const known = store.getAchievements();
+  const fresh = satisfied
+    .filter((achievement) => !known[achievement.id])
+    .map((achievement) => achievement.id);
+  if (!fresh.length) return [];
+
+  const unlocked = store.unlockAchievements(fresh);
+  return ACHIEVEMENTS.filter((achievement) => unlocked.includes(achievement.id));
 }
 
 async function shareResult() {
@@ -279,20 +345,22 @@ function handleEvent(event) {
       audio.over();
       const summary = event.summary;
       lastSummary = summary;
+      lastMistakes = event.mistakes ?? [];
 
+      let resultOptions;
       if (lastMode === 'versus') {
         store.recordPlay(summary, { ranked: false });
         store.recordVersus(summary.winner);
-        ui.renderResult({ summary, mode: 'versus' });
+        resultOptions = { summary, mode: 'versus' };
       } else if (lastMode === 'daily') {
         store.recordPlay(summary, { ranked: false });
         const daily = store.recordDaily(dateKey(), summary);
-        ui.renderResult({
+        resultOptions = {
           summary,
           mode: 'daily',
           best: daily.entry.bestScore,
           isPersonalBest: daily.isPersonalBest,
-        });
+        };
         renderHome();
       } else {
         const ranked = lastMode === 'arcade';
@@ -300,14 +368,17 @@ function handleEvent(event) {
         if (!result.saved) {
           ui.setBanner('이 브라우저에서는 기록을 저장할 수 없어요. 이번 판 기록만 남습니다.');
         }
-        ui.renderResult({
+        resultOptions = {
           summary,
+          mode: lastMode,
           isPersonalBest: result.isPersonalBest,
           best: result.data.highScores[0]?.score ?? 0,
-          mode: lastMode,
-        });
+        };
       }
 
+      resultOptions.newBadges = unlockBadges(summary);
+      resultOptions.canReview = lastMistakes.length > 0 && lastMode !== 'versus';
+      ui.renderResult(resultOptions);
       showScreen('result');
       break;
     }
@@ -318,9 +389,24 @@ function handleEvent(event) {
 
 document.querySelector('#btn-start').addEventListener('click', () => startGame('arcade'));
 document.querySelector('#btn-practice').addEventListener('click', () => startGame('practice'));
+document.querySelector('#btn-drill').addEventListener('click', () => showScreen('drill'));
 document.querySelector('#btn-daily').addEventListener('click', () => startGame('daily'));
 document.querySelector('#btn-versus').addEventListener('click', () => startGame('versus'));
-document.querySelector('#btn-restart').addEventListener('click', () => startGame(lastMode));
+
+for (const button of document.querySelectorAll('[data-drill]')) {
+  button.addEventListener('click', () => startGame('practice', { ops: [button.dataset.drill] }));
+}
+
+document.querySelector('#btn-drill-back').addEventListener('click', () => {
+  renderHome();
+  showScreen('home');
+});
+document.querySelector('#btn-restart').addEventListener('click', () => {
+  startGame(lastMode === 'review' ? 'practice' : lastMode);
+});
+document.querySelector('#btn-review').addEventListener('click', () => {
+  if (lastMistakes.length) startGame('review', { problems: lastMistakes });
+});
 document.querySelector('#btn-share').addEventListener('click', shareResult);
 document.querySelector('#btn-home').addEventListener('click', () => {
   game.abandon();
@@ -379,6 +465,8 @@ document.querySelector('#settings-form').addEventListener('submit', (event) => {
   const saved = store.saveSettings(ui.readSettingsForm());
   Object.assign(settings, saved);
   audio.setEnabled(saved.sound);
+  audio.setTheme(saved.soundTheme);
+  applyTheme(saved.theme);
   ui.fillSettings(saved);
   ui.announce('설정을 저장했어요.');
   renderHome();
@@ -397,6 +485,10 @@ sharedDialog.addEventListener('close', () => {
   history.replaceState(null, '', `${location.pathname}${location.search}`);
 });
 
+themeMedia.addEventListener('change', () => {
+  if (settings.theme === 'system') applyTheme('system');
+});
+
 const sharedCode = location.hash.match(/^#r=([A-Za-z0-9_-]+)$/)?.[1];
 if (sharedCode) {
   const shared = decodeSharedResult(sharedCode);
@@ -410,6 +502,7 @@ if (store.isMemoryMode()) {
   ui.setBanner('이 브라우저에서는 기록을 저장할 수 없어요. 이번 판 기록만 남습니다.');
 }
 
+applyTheme();
 ui.fillSettings(settings);
 ui.renderUpdates(UPDATES);
 renderHome();

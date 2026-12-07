@@ -1,6 +1,6 @@
 // 오프라인 플레이를 위한 서비스 워커.
 // 파일을 고칠 때마다 VERSION을 올려야 새 버전이 설치된다.
-const VERSION = '2026-12-07.4';
+const VERSION = '2026-12-07.5';
 const CACHE = `arithmetic-arcade-${VERSION}`;
 const ASSETS = [
   './',

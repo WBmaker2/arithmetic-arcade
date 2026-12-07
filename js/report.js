@@ -32,6 +32,15 @@ export function formatKoreanDate(key) {
   return `${m}월 ${d}일`;
 }
 
+// 마지막 플레이가 오늘 또는 어제면 연속 일수를 유지한다.
+export function activeStreak(streak, today = dateKey()) {
+  if (!streak || !streak.lastDate) return 0;
+  if (streak.lastDate === today || streak.lastDate === addDays(today, -1)) {
+    return streak.days ?? 0;
+  }
+  return 0;
+}
+
 export function summarizeWeek(dailyStats = [], endDate = dateKey(), days = 7) {
   const byDate = new Map(
     dailyStats

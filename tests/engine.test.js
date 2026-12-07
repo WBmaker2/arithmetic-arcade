@@ -326,3 +326,67 @@ test('잘못된 형식은 제출되지 않아 라이프를 잃지 않는다', ()
   assert.equal(h.game.getState().lives, START_LIVES);
   assert.equal(h.game.getState().status, 'playing');
 });
+
+function sampleProblem(overrides = {}) {
+  return {
+    id: 900,
+    a: 2,
+    b: 3,
+    op: '+',
+    answer: 5,
+    kind: 'integer',
+    level: 1,
+    createdAt: 0,
+    ...overrides,
+  };
+}
+
+test('시작 레벨과 시간 배율을 지정할 수 있다', () => {
+  const h = setup();
+  h.game.start({ startLevel: 5, timeScale: 1.4 });
+  h.advance(COUNTDOWN_MS);
+
+  const state = h.game.getState();
+  assert.equal(state.level, 5);
+  assert.equal(state.problem.level, 5);
+  assert.equal(state.timeLimitMs, Math.round(timeLimitMs(5) * 1.4));
+});
+
+test('복습 모드는 받은 문제만 순서대로 내고 끝난다', () => {
+  const h = setup();
+  const problems = [
+    sampleProblem({ id: 801 }),
+    sampleProblem({ id: 802, a: 4, b: 1, answer: 3 }),
+  ];
+  h.game.start({ mode: 'review', problems });
+  h.advance(COUNTDOWN_MS);
+
+  assert.equal(h.game.getState().timeLimitMs, 0);
+  assert.equal(h.game.getState().problem.id, 801);
+
+  h.game.submit('5');
+  h.advance(FEEDBACK_CORRECT_MS);
+  assert.equal(h.game.getState().problem.id, 802);
+
+  h.game.submit('3');
+  h.advance(FEEDBACK_CORRECT_MS);
+  assert.equal(h.game.getState().status, 'over');
+  const over = h.events.filter((event) => event.type === 'over').at(-1);
+  assert.equal(over.summary.mode, 'review');
+});
+
+test('틀린 문제는 입력한 답과 함께 결과 이벤트로 돌려준다', () => {
+  const h = setup();
+  h.game.start({ mode: 'daily', maxProblems: 1 });
+  h.advance(COUNTDOWN_MS);
+
+  const state = h.game.getState();
+  h.game.submit(String(state.problem.answer + 1));
+  h.advance(FEEDBACK_WRONG_MS);
+
+  const over = h.events.filter((event) => event.type === 'over').at(-1);
+  assert.equal(over.mistakes.length, 1);
+  assert.equal(over.mistakes[0].id, state.problem.id);
+  assert.equal(over.mistakes[0].given, String(state.problem.answer + 1));
+  assert.equal(h.game.getState().mistakes.length, 1);
+});

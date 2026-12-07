@@ -70,3 +70,20 @@ test('오디오를 만들 수 없으면 조용히 넘어간다', () => {
   });
   assert.doesNotThrow(() => audio.wrong());
 });
+
+test('사운드 테마를 바꾸면 다른 음이 난다', () => {
+  const { audioContext, calls } = fakeFactory();
+  const audio = createAudio({ factory: () => audioContext, theme: 'soft' });
+  audio.correct(0);
+  assert.equal(calls.frequencies[0], 440);
+
+  calls.frequencies.length = 0;
+  audio.setTheme('retro');
+  audio.correct(0);
+  assert.equal(calls.frequencies[0], 660);
+
+  calls.frequencies.length = 0;
+  audio.setTheme('없는테마');
+  audio.correct(0);
+  assert.equal(calls.frequencies[0], 660);
+});

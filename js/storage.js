@@ -1,9 +1,12 @@
-import { dateKey } from './report.js';
+import { addDays, dateKey } from './report.js';
 
 export const STORAGE_KEY = 'arithmetic-arcade:v2';
 export const LEGACY_KEY = 'arithmetic-arcade:v1';
 const OPS = ['+', '-', '×', '÷'];
 const NUMBER_MODES = ['integer', 'negative', 'decimal', 'fraction'];
+const DIFFICULTIES = ['auto', 'easy', 'normal', 'hard'];
+const THEMES = ['dark', 'light', 'system'];
+const SOUND_THEMES = ['classic', 'soft', 'retro'];
 const MAX_SCORES = 5;
 const MAX_DAYS = 14;
 const MAX_DAILY = 30;
@@ -11,12 +14,22 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export const DEFAULT_DATA = {
   version: 2,
-  settings: { sound: true, hardMode: false, practiceOps: ['+', '-'], numberMode: 'integer' },
+  settings: {
+    sound: true,
+    hardMode: false,
+    practiceOps: ['+', '-'],
+    numberMode: 'integer',
+    difficulty: 'auto',
+    theme: 'dark',
+    soundTheme: 'classic',
+  },
   highScores: [],
   stats: { totalCorrect: 0, totalWrong: 0, bestCombo: 0, plays: 0 },
   dailyStats: [],
   daily: {},
   versus: { wins: [0, 0], plays: 0 },
+  achievements: {},
+  streak: { lastDate: '', days: 0, best: 0 },
 };
 
 function clone(value) {
@@ -83,17 +96,28 @@ function normalizeDaily(value) {
   return Object.fromEntries(entries);
 }
 
-export function normalize(raw) {
-  const data = clone(DEFAULT_DATA);
-  if (!raw || typeof raw !== 'object') return data;
-
-  const settings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
-  data.settings = {
+function normalizeSettings(raw) {
+  const settings = raw && typeof raw === 'object' ? raw : {};
+  return {
     sound: settings.sound !== false,
     hardMode: settings.hardMode === true,
     practiceOps: normalizeOps(settings.practiceOps),
     numberMode: NUMBER_MODES.includes(settings.numberMode) ? settings.numberMode : 'integer',
+    difficulty: DIFFICULTIES.includes(settings.difficulty)
+      ? settings.difficulty
+      : settings.hardMode === true
+        ? 'hard'
+        : 'auto',
+    theme: THEMES.includes(settings.theme) ? settings.theme : 'dark',
+    soundTheme: SOUND_THEMES.includes(settings.soundTheme) ? settings.soundTheme : 'classic',
   };
+}
+
+export function normalize(raw) {
+  const data = clone(DEFAULT_DATA);
+  if (!raw || typeof raw !== 'object') return data;
+
+  data.settings = normalizeSettings(raw.settings);
 
   if (Array.isArray(raw.highScores)) {
     data.highScores = raw.highScores
@@ -119,6 +143,21 @@ export function normalize(raw) {
   data.versus = {
     wins: [clampCount(wins[0]), clampCount(wins[1])],
     plays: clampCount(versus.plays),
+  };
+
+  if (raw.achievements && typeof raw.achievements === 'object') {
+    data.achievements = Object.fromEntries(
+      Object.entries(raw.achievements)
+        .filter(([id, date]) => typeof id === 'string' && typeof date === 'string')
+        .slice(-60),
+    );
+  }
+
+  const streak = raw.streak && typeof raw.streak === 'object' ? raw.streak : {};
+  data.streak = {
+    lastDate: DATE_PATTERN.test(streak.lastDate ?? '') ? streak.lastDate : '',
+    days: clampCount(streak.days),
+    best: clampCount(streak.best),
   };
 
   return data;
@@ -208,18 +247,18 @@ export function createStore({
     getVersus() {
       return clone(read().versus);
     },
+    getAchievements() {
+      return clone(read().achievements);
+    },
+    getStreak() {
+      return clone(read().streak);
+    },
     bestScore() {
       return read().highScores[0]?.score ?? 0;
     },
     saveSettings(patch) {
       const data = read();
-      const next = { ...data.settings, ...patch };
-      data.settings = {
-        sound: next.sound !== false,
-        hardMode: next.hardMode === true,
-        practiceOps: normalizeOps(next.practiceOps),
-        numberMode: NUMBER_MODES.includes(next.numberMode) ? next.numberMode : 'integer',
-      };
+      data.settings = normalizeSettings({ ...data.settings, ...patch });
       persist();
       return clone(data.settings);
     },
@@ -243,6 +282,13 @@ export function createStore({
       day.plays += 1;
       data.dailyStats.sort(byDate);
       trimDays(data);
+
+      const streak = data.streak;
+      if (streak.lastDate !== todayKey) {
+        streak.days = streak.lastDate === addDays(todayKey, -1) ? streak.days + 1 : 1;
+        streak.lastDate = todayKey;
+        streak.best = Math.max(streak.best, streak.days);
+      }
 
       if (ranked) {
         data.highScores = [...data.highScores, normalizeScore({ ...summary, date: todayKey })]
@@ -284,6 +330,17 @@ export function createStore({
       if (winner === 0 || winner === 1) data.versus.wins[winner] += 1;
       persist();
       return clone(data.versus);
+    },
+    unlockAchievements(ids, date = today()) {
+      const data = read();
+      const unlocked = [];
+      for (const id of ids) {
+        if (typeof id !== 'string' || data.achievements[id]) continue;
+        data.achievements[id] = date;
+        unlocked.push(id);
+      }
+      if (unlocked.length) persist();
+      return unlocked;
     },
   };
 }

@@ -155,3 +155,30 @@ test('2인 대전 전적을 센다', () => {
   store.recordVersus(0);
   assert.deepEqual(store.getVersus(), { wins: [2, 1], plays: 3 });
 });
+
+test('연속 플레이 일수를 센다', () => {
+  const backend = memoryBackend();
+  const first = createStore({ backend, today: () => '2026-12-05' });
+  first.recordPlay(play());
+  first.recordPlay(play());
+  assert.deepEqual(first.getStreak(), { lastDate: '2026-12-05', days: 1, best: 1 });
+
+  const nextDay = createStore({ backend, today: () => '2026-12-06' });
+  nextDay.recordPlay(play());
+  assert.deepEqual(nextDay.getStreak(), { lastDate: '2026-12-06', days: 2, best: 2 });
+
+  const afterGap = createStore({ backend, today: () => '2026-12-09' });
+  afterGap.recordPlay(play());
+  assert.deepEqual(afterGap.getStreak(), { lastDate: '2026-12-09', days: 1, best: 2 });
+});
+
+test('배지는 한 번만 풀린다', () => {
+  const store = createStore({ backend: memoryBackend(), today: () => '2026-12-07' });
+  assert.deepEqual(store.unlockAchievements(['first-play', 'combo-5']), ['first-play', 'combo-5']);
+  assert.deepEqual(store.unlockAchievements(['first-play', 'score-500']), ['score-500']);
+  assert.deepEqual(store.getAchievements(), {
+    'first-play': '2026-12-07',
+    'combo-5': '2026-12-07',
+    'score-500': '2026-12-07',
+  });
+});

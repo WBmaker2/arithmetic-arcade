@@ -41,6 +41,10 @@ export function createUI(root = document) {
     resultBest: $('#result-best'),
     resultBestRow: $('#result-best-row'),
     resultBestLabel: $('#result-best-label'),
+    resultBadges: $('#result-badges'),
+    btnReview: $('#btn-review'),
+    badgeList: $('#badge-list'),
+    badgesEmpty: $('#badges-empty'),
     soloStats: $('#solo-stats'),
     versusStats: $('#versus-stats'),
     versusResult1: $('#versus-result-1'),
@@ -53,6 +57,7 @@ export function createUI(root = document) {
     reportWrong: $('#report-wrong'),
     reportAccuracy: $('#report-accuracy'),
     reportScore: $('#report-score'),
+    reportStreak: $('#report-streak'),
     reportDays: $('#report-days'),
     reportEmpty: $('#report-empty'),
     gameScreen: $('[data-screen="game"]'),
@@ -81,9 +86,15 @@ export function createUI(root = document) {
   return {
     showScreen(name) {
       for (const element of els.screens) {
-        element.hidden = element.dataset.screen !== name;
+        const active = element.dataset.screen === name;
+        element.hidden = !active;
+        element.classList.remove('is-active');
+        if (active) {
+          void element.offsetWidth;
+          element.classList.add('is-active');
+        }
       }
-      document.body.dataset.screen = name;
+      document.body.dataset.currentScreen = name;
     },
 
     focusStart(name) {
@@ -111,11 +122,14 @@ export function createUI(root = document) {
       }, 60);
     },
 
-    renderHome({ best, stats, dailyBest = 0 }) {
+    renderHome({ best, stats, dailyBest = 0, streak = 0 }) {
       els.homeBest.textContent = best > 0 ? formatScore(best) : '—';
-      els.homeStats.textContent = stats.plays > 0
-        ? `${stats.plays}판 · 정답 ${stats.totalCorrect}개 · 최고 콤보 ×${stats.bestCombo}`
-        : '아직 기록이 없어요';
+      const parts = [];
+      if (stats.plays > 0) {
+        parts.push(`${stats.plays}판 · 정답 ${stats.totalCorrect}개 · 최고 콤보 ×${stats.bestCombo}`);
+      }
+      if (streak > 0) parts.push(`🔥 ${streak}일 연속`);
+      els.homeStats.textContent = parts.length ? parts.join(' · ') : '아직 기록이 없어요';
       els.dailyHint.hidden = dailyBest <= 0;
       els.dailyHint.textContent = dailyBest > 0 ? `오늘 도전 최고 ${formatScore(dailyBest)}점` : '';
     },
@@ -127,14 +141,14 @@ export function createUI(root = document) {
       els.hudCombo.textContent = `×${Math.max(1, state.combo)}`;
       els.hudScore.textContent = formatScore(state.score);
 
-      if (state.mode === 'practice') {
-        els.hudTime.textContent = '∞';
-        els.hudTimeUnit.textContent = '';
-        els.timebarFill.style.transform = 'scaleX(0)';
-      } else if (state.status === 'countdown' || state.status === 'idle') {
+      if (state.status === 'countdown' || state.status === 'idle') {
         els.hudTime.textContent = '—';
         els.hudTimeUnit.textContent = '';
         els.timebarFill.style.transform = 'scaleX(1)';
+      } else if (state.mode === 'practice' || state.mode === 'review') {
+        els.hudTime.textContent = '∞';
+        els.hudTimeUnit.textContent = '';
+        els.timebarFill.style.transform = 'scaleX(0)';
       } else {
         els.hudTime.textContent = (Math.max(0, state.timeLeftMs) / 1000).toFixed(1);
         els.hudTimeUnit.textContent = '초';
@@ -213,7 +227,7 @@ export function createUI(root = document) {
       els.feedback.textContent = '';
     },
 
-    renderResult({ summary, isPersonalBest = false, best = 0, mode = 'arcade' }) {
+    renderResult({ summary, isPersonalBest = false, best = 0, mode = 'arcade', canReview = false, newBadges = [] }) {
       const versus = mode === 'versus';
       if (versus) {
         els.resultTitle.textContent = summary.winner === null
@@ -221,6 +235,8 @@ export function createUI(root = document) {
           : `플레이어 ${summary.winner + 1} 승리!`;
       } else if (mode === 'practice') {
         els.resultTitle.textContent = '연습 결과';
+      } else if (mode === 'review') {
+        els.resultTitle.textContent = '복습 결과';
       } else if (mode === 'daily') {
         els.resultTitle.textContent = '오늘의 도전';
       } else {
@@ -249,7 +265,17 @@ export function createUI(root = document) {
 
       els.resultBadge.hidden = !isPersonalBest;
       els.resultBadge.textContent = mode === 'daily' ? '오늘 최고 점수!' : '새 최고 점수!';
-      els.btnShare.hidden = versus || mode === 'practice';
+      els.btnShare.hidden = versus || mode === 'practice' || mode === 'review';
+      els.btnReview.hidden = !canReview;
+
+      els.resultBadges.hidden = newBadges.length === 0;
+      els.resultBadges.replaceChildren();
+      for (const badge of newBadges) {
+        const chip = document.createElement('span');
+        chip.className = 'badge-chip';
+        chip.textContent = `${badge.emoji} ${badge.title}`;
+        els.resultBadges.append(chip);
+      }
     },
 
     renderRecords(highScores) {
@@ -277,13 +303,46 @@ export function createUI(root = document) {
       });
     },
 
-    renderReport(report) {
+    renderBadges(achievements, unlocked = {}) {
+      els.badgeList.replaceChildren();
+      let earned = 0;
+
+      for (const achievement of achievements) {
+        const owned = Boolean(unlocked[achievement.id]);
+        if (owned) earned += 1;
+
+        const item = document.createElement('li');
+        item.className = `badge-item${owned ? '' : ' is-locked'}`;
+
+        const emoji = document.createElement('span');
+        emoji.className = 'badge-item__emoji';
+        emoji.setAttribute('aria-hidden', 'true');
+        emoji.textContent = owned ? achievement.emoji : '🔒';
+
+        const body = document.createElement('span');
+        const title = document.createElement('p');
+        title.className = 'badge-item__title';
+        title.textContent = achievement.title;
+        const desc = document.createElement('p');
+        desc.className = 'badge-item__desc';
+        desc.textContent = owned ? achievement.description : '아직 잠겨 있어요';
+        body.append(title, desc);
+
+        item.append(emoji, body);
+        els.badgeList.append(item);
+      }
+
+      els.badgesEmpty.hidden = earned > 0;
+    },
+
+    renderReport(report, streak = 0) {
       els.reportRange.textContent = `${formatKoreanDate(report.start)} ~ ${formatKoreanDate(report.end)}`;
       els.reportPlays.textContent = `${report.totals.plays}판`;
       els.reportCorrect.textContent = `${report.totals.correct}개`;
       els.reportWrong.textContent = `${report.totals.wrong}개`;
       els.reportAccuracy.textContent = `${Math.round(report.accuracy * 100)}%`;
       els.reportScore.textContent = formatScore(report.totals.score);
+      els.reportStreak.textContent = streak > 0 ? `${streak}일` : '0일';
       els.reportEmpty.hidden = report.activeDays > 0;
       els.reportDays.replaceChildren();
 
@@ -340,24 +399,33 @@ export function createUI(root = document) {
     fillSettings(settings) {
       const form = els.settingsForm;
       form.elements.sound.checked = settings.sound !== false;
-      form.elements.hardMode.checked = settings.hardMode === true;
       for (const input of form.querySelectorAll('input[name="ops"]')) {
         input.checked = settings.practiceOps.includes(input.value);
       }
       for (const input of form.querySelectorAll('input[name="numberMode"]')) {
         input.checked = input.value === settings.numberMode;
       }
+      for (const input of form.querySelectorAll('input[name="difficulty"]')) {
+        input.checked = input.value === settings.difficulty;
+      }
+      for (const input of form.querySelectorAll('input[name="theme"]')) {
+        input.checked = input.value === settings.theme;
+      }
+      for (const input of form.querySelectorAll('input[name="soundTheme"]')) {
+        input.checked = input.value === settings.soundTheme;
+      }
     },
 
     readSettingsForm() {
       const form = els.settingsForm;
       const ops = [...form.querySelectorAll('input[name="ops"]:checked')].map((input) => input.value);
-      const numberMode = form.querySelector('input[name="numberMode"]:checked')?.value ?? 'integer';
       return {
         sound: form.elements.sound.checked,
-        hardMode: form.elements.hardMode.checked,
         practiceOps: ops.length ? ops : ['+', '-'],
-        numberMode,
+        numberMode: form.querySelector('input[name="numberMode"]:checked')?.value ?? 'integer',
+        difficulty: form.querySelector('input[name="difficulty"]:checked')?.value ?? 'auto',
+        theme: form.querySelector('input[name="theme"]:checked')?.value ?? 'dark',
+        soundTheme: form.querySelector('input[name="soundTheme"]:checked')?.value ?? 'classic',
       };
     },
 

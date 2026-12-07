@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addDays, dateKey, summarizeWeek, weekdayLabel } from '../js/report.js';
+import { activeStreak, addDays, dateKey, summarizeWeek, weekdayLabel } from '../js/report.js';
 
 test('dateKey는 로컬 날짜를 YYYY-MM-DD로 만든다', () => {
   assert.equal(dateKey(new Date(2026, 11, 7)), '2026-12-07');
@@ -50,4 +50,12 @@ test('summarizeWeek는 7일이 아닌 기간도 지원한다', () => {
   const report = summarizeWeek([], '2026-12-07', 3);
   assert.equal(report.days.length, 3);
   assert.equal(report.start, '2026-12-05');
+});
+
+test('activeStreak은 오늘 또는 어제까지 이어진 연속 일수만 센다', () => {
+  assert.equal(activeStreak(null, '2026-12-07'), 0);
+  assert.equal(activeStreak({ lastDate: '', days: 3 }, '2026-12-07'), 0);
+  assert.equal(activeStreak({ lastDate: '2026-12-07', days: 3 }, '2026-12-07'), 3);
+  assert.equal(activeStreak({ lastDate: '2026-12-06', days: 3 }, '2026-12-07'), 3);
+  assert.equal(activeStreak({ lastDate: '2026-12-05', days: 3 }, '2026-12-07'), 0);
 });

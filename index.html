@@ -4,6 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f1222">
+  <script>
+    // 첫 화면이 깜빡이지 않도록 CSS보다 먼저 테마를 적용한다.
+    try {
+      const saved = JSON.parse(localStorage.getItem('arithmetic-arcade:v2') || '{}');
+      const theme = saved.settings?.theme;
+      if (theme === 'light' || (theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
+        document.documentElement.dataset.theme = 'light';
+      }
+    } catch {}
+  </script>
   <meta name="description" content="제한 시간 안에 사칙연산을 풀며 콤보를 쌓는 암산 아케이드 게임">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -33,10 +43,13 @@
           </button>
           <div class="actions__row">
             <button class="btn" id="btn-practice" type="button">연습 모드</button>
+            <button class="btn" id="btn-drill" type="button">연산 연습</button>
+          </div>
+          <div class="actions__row">
             <button class="btn" id="btn-daily" type="button">오늘의 도전</button>
+            <button class="btn" id="btn-versus" type="button">2인 대전</button>
           </div>
           <p class="hint" id="daily-hint" hidden></p>
-          <button class="btn" id="btn-versus" type="button">2인 대전</button>
           <div class="actions__row actions__row--three">
             <button class="btn btn--ghost btn--sm" id="btn-records" type="button">기록</button>
             <button class="btn btn--ghost btn--sm" id="btn-report" type="button">리포트</button>
@@ -45,6 +58,20 @@
           <button class="linkish" id="btn-updates" type="button">업데이트 내역</button>
           <button class="linkish" id="btn-install" type="button" hidden>홈 화면에 추가</button>
         </div>
+      </div>
+    </section>
+
+    <section class="screen screen--drill" data-screen="drill" hidden aria-labelledby="drill-title">
+      <div class="panel">
+        <h2 class="title title--sm" id="drill-title" tabindex="-1" data-focus>연산 연습</h2>
+        <p class="muted">집중해서 연습할 연산을 골라요.</p>
+        <div class="drill-grid">
+          <button class="drill" type="button" data-drill="+"><span class="drill__op">+</span><span class="drill__name">덧셈</span></button>
+          <button class="drill" type="button" data-drill="-"><span class="drill__op">−</span><span class="drill__name">뺄셈</span></button>
+          <button class="drill" type="button" data-drill="×"><span class="drill__op">×</span><span class="drill__name">곱셈</span></button>
+          <button class="drill" type="button" data-drill="÷"><span class="drill__op">÷</span><span class="drill__name">나눗셈</span></button>
+        </div>
+        <button class="btn btn--ghost" id="btn-drill-back" type="button">홈으로</button>
       </div>
     </section>
 
@@ -105,6 +132,7 @@
       <div class="panel">
         <p class="badge" id="result-badge" hidden>새 최고 점수!</p>
         <h2 class="title" id="result-title" tabindex="-1" data-focus>게임 오버!</h2>
+        <div class="badges" id="result-badges" hidden></div>
         <dl class="stats" id="solo-stats">
           <div class="stats__row"><dt>점수</dt><dd id="result-score">0</dd></div>
           <div class="stats__row"><dt>최고 콤보</dt><dd id="result-combo">×0</dd></div>
@@ -118,6 +146,7 @@
         </dl>
         <div class="actions">
           <button class="btn btn--primary btn-pulse" id="btn-restart" type="button">다시 시작</button>
+          <button class="btn" id="btn-review" type="button" hidden>틀린 문제 다시 풀기</button>
           <div class="actions__row">
             <button class="btn btn--ghost" id="btn-home" type="button">홈으로</button>
             <button class="btn btn--ghost" id="btn-share" type="button">결과 공유</button>
@@ -131,6 +160,9 @@
         <h2 class="title title--sm" id="records-title" tabindex="-1" data-focus>기록</h2>
         <p class="muted" id="records-empty">아직 기록이 없어요. 첫 판을 시작해 보세요!</p>
         <ol class="records" id="records-list"></ol>
+        <h3 class="section-title" id="badges-title">배지</h3>
+        <p class="muted" id="badges-empty">아직 모은 배지가 없어요.</p>
+        <ul class="badge-list" id="badge-list" aria-labelledby="badges-title"></ul>
         <button class="btn btn--ghost" id="btn-records-back" type="button">홈으로</button>
       </div>
     </section>
@@ -145,6 +177,7 @@
           <div class="stats__row"><dt>오답</dt><dd id="report-wrong">0개</dd></div>
           <div class="stats__row"><dt>정답률</dt><dd id="report-accuracy">0%</dd></div>
           <div class="stats__row"><dt>점수 합계</dt><dd id="report-score">0</dd></div>
+          <div class="stats__row"><dt>연속 플레이</dt><dd id="report-streak">0일</dd></div>
         </dl>
         <ul class="report-days" id="report-days"></ul>
         <p class="muted" id="report-empty" hidden>이번 주 기록이 아직 없어요. 한 판 플레이해 볼까요?</p>
@@ -160,10 +193,13 @@
             <span>효과음</span>
             <input type="checkbox" name="sound">
           </label>
-          <label class="row">
-            <span>어려움 모드 <small>제한 시간 70%</small></span>
-            <input type="checkbox" name="hardMode">
-          </label>
+          <fieldset class="fieldset">
+            <legend>난이도</legend>
+            <label class="chip"><input type="radio" name="difficulty" value="auto" checked> 자동</label>
+            <label class="chip"><input type="radio" name="difficulty" value="easy"> 쉬움</label>
+            <label class="chip"><input type="radio" name="difficulty" value="normal"> 보통</label>
+            <label class="chip"><input type="radio" name="difficulty" value="hard"> 어려움</label>
+          </fieldset>
           <fieldset class="fieldset">
             <legend>연습 모드 연산</legend>
             <label class="chip"><input type="checkbox" name="ops" value="+" checked> 덧셈</label>
@@ -177,6 +213,18 @@
             <label class="chip"><input type="radio" name="numberMode" value="negative"> 음수</label>
             <label class="chip"><input type="radio" name="numberMode" value="decimal"> 소수</label>
             <label class="chip"><input type="radio" name="numberMode" value="fraction"> 분수</label>
+          </fieldset>
+          <fieldset class="fieldset">
+            <legend>테마</legend>
+            <label class="chip"><input type="radio" name="theme" value="dark" checked> 어둡게</label>
+            <label class="chip"><input type="radio" name="theme" value="light"> 밝게</label>
+            <label class="chip"><input type="radio" name="theme" value="system"> 기기 설정</label>
+          </fieldset>
+          <fieldset class="fieldset">
+            <legend>효과음 테마</legend>
+            <label class="chip"><input type="radio" name="soundTheme" value="classic" checked> 기본</label>
+            <label class="chip"><input type="radio" name="soundTheme" value="soft"> 부드럽게</label>
+            <label class="chip"><input type="radio" name="soundTheme" value="retro"> 8비트</label>
           </fieldset>
           <div class="actions">
             <button class="btn btn--primary" type="submit">저장</button>

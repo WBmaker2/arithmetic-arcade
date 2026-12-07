@@ -184,6 +184,7 @@ export function createGenerator({ rng = Math.random, now = Date.now } = {}) {
       ? row.ops.filter((op) => ops.includes(op))
       : row.ops;
     let pool = allowed.length ? allowed : row.ops;
+    if (!allowed.length && Array.isArray(ops) && ops.length) pool = ops;
 
     if (numberMode === 'decimal') {
       const exact = pool.filter((op) => op === '+' || op === '-');

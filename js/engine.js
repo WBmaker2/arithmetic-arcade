@@ -37,6 +37,7 @@ function createState() {
     frozenFeedbackMs: 0,
     players: null,
     currentPlayer: 0,
+    mistakes: [],
   };
 }
 
@@ -46,18 +47,31 @@ export function createGame({
   onEvent = () => {},
 } = {}) {
   let generator = createGenerator({ rng });
-  let session = { mode: 'arcade', hardMode: false, ops: null, maxProblems: 0, numberMode: 'integer' };
+  let session = {
+    mode: 'arcade',
+    hardMode: false,
+    ops: null,
+    maxProblems: 0,
+    numberMode: 'integer',
+    timeScale: 1,
+    queue: null,
+  };
   let state = createState();
 
   const emit = (event) => onEvent(event);
 
   function beginProblem() {
-    state.problem = generator.next(state.level, {
-      ops: session.ops ?? undefined,
-      numberMode: session.numberMode,
-    });
-    state.timeLimitMs = session.mode === 'practice' ? 0 : timeLimitMs(state.level, session.hardMode);
-    state.deadline = session.mode === 'practice' ? Infinity : now() + state.timeLimitMs;
+    state.problem = session.queue && session.queue.length
+      ? session.queue.shift()
+      : generator.next(state.level, {
+          ops: session.ops ?? undefined,
+          numberMode: session.numberMode,
+        });
+    const untimed = session.mode === 'practice' || session.mode === 'review';
+    state.timeLimitMs = untimed
+      ? 0
+      : Math.round(timeLimitMs(state.level, false) * session.timeScale);
+    state.deadline = untimed ? Infinity : now() + state.timeLimitMs;
     state.status = 'playing';
     state.lastResult = null;
     emit({ type: 'problem', problem: state.problem, timeLimitMs: state.timeLimitMs });
@@ -131,10 +145,10 @@ export function createGame({
     if (session.mode === 'versus') saveCurrentPlayer();
     state.status = 'over';
     state.lastResult = null;
-    emit({ type: 'over', summary: getSummary() });
+    emit({ type: 'over', summary: getSummary(), mistakes: state.mistakes.map((item) => ({ ...item })) });
   }
 
-  function resolve(correct, reason) {
+  function resolve(correct, reason, given = '') {
     const problem = state.problem;
     const timeLeftMs = Number.isFinite(state.deadline)
       ? Math.max(0, state.deadline - now())
@@ -169,6 +183,8 @@ export function createGame({
 
     state.wrong += 1;
     state.combo = 0;
+    state.mistakes.push({ ...problem, given });
+    while (state.mistakes.length > 20) state.mistakes.shift();
     if (session.mode === 'arcade' || session.mode === 'versus') {
       state.lives = Math.max(0, state.lives - 1);
       state.pendingOver = state.lives === 0;
@@ -186,7 +202,9 @@ export function createGame({
   }
 
   function start(options = {}) {
-    const mode = ['practice', 'daily', 'versus'].includes(options.mode) ? options.mode : 'arcade';
+    const mode = ['practice', 'daily', 'versus', 'review'].includes(options.mode)
+      ? options.mode
+      : 'arcade';
     session = {
       mode,
       hardMode: options.hardMode === true,
@@ -195,9 +213,19 @@ export function createGame({
         ? Math.max(0, Math.floor(options.maxProblems))
         : 0,
       numberMode: options.numberMode ?? 'integer',
+      timeScale: Number.isFinite(options.timeScale)
+        ? Math.max(0.1, options.timeScale)
+        : options.hardMode === true
+          ? 0.7
+          : 1,
+      queue: Array.isArray(options.problems) ? options.problems.map((item) => ({ ...item })) : null,
     };
+    if (session.queue) session.maxProblems = session.queue.length;
     generator = createGenerator({ rng: options.rng ?? rng });
     state = createState();
+    state.level = Number.isFinite(options.startLevel)
+      ? Math.max(1, Math.floor(options.startLevel))
+      : 1;
     if (mode === 'versus') {
       state.players = [createPlayer(), createPlayer()];
       state.currentPlayer = 0;
@@ -246,7 +274,7 @@ export function createGame({
     const verdict = evaluateAnswer(state.problem, text);
     if (verdict === 'invalid') return { accepted: false, correct: false };
     const correct = verdict === 'correct';
-    resolve(correct, correct ? 'correct' : 'wrong');
+    resolve(correct, correct ? 'correct' : 'wrong', text);
     return { accepted: true, correct };
   }
 
@@ -317,6 +345,7 @@ export function createGame({
       players: playersView(),
       currentPlayer: state.currentPlayer,
       maxProblems: session.maxProblems,
+      mistakes: state.mistakes.map((item) => ({ ...item })),
     };
   }
 
