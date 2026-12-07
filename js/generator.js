@@ -9,6 +9,7 @@ export const DIFFICULTY_TABLE = [
 
 const HISTORY_SIZE = 5;
 const MAX_ATTEMPTS = 40;
+const DENOMINATORS = [2, 3, 4, 5, 6, 8, 10];
 
 export function createSeededRng(seed) {
   let state = seed >>> 0;
@@ -20,6 +21,15 @@ export function createSeededRng(seed) {
   };
 }
 
+export function seedFromString(text) {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
 export function randInt(rng, min, max) {
   return min + Math.floor(rng() * (max - min + 1));
 }
@@ -29,8 +39,20 @@ export function difficultyFor(level) {
   return DIFFICULTY_TABLE[index];
 }
 
+function gcd(x, y) {
+  let a = Math.abs(x);
+  let b = Math.abs(y);
+  while (b) {
+    [a, b] = [b, a % b];
+  }
+  return a || 1;
+}
+
 export function isTrivial(problem) {
   const { op, a, b } = problem;
+  if (problem.kind === 'fraction') {
+    return problem.numerator === 0 || (op === '-' && a === b);
+  }
   if (op === '+') return a === 0 || b === 0;
   if (op === '-') return b === 0 || a === b;
   if (op === '×') return a <= 1 || b <= 1;
@@ -50,7 +72,17 @@ export function createGenerator({ rng = Math.random, now = Date.now } = {}) {
     history.length = 0;
   }
 
-  function build(op, level, min, max) {
+  function finish(problem, level) {
+    problem.id = nextId;
+    nextId += 1;
+    problem.level = level;
+    problem.createdAt = now();
+    history.push(signature(problem));
+    while (history.length > HISTORY_SIZE) history.shift();
+    return problem;
+  }
+
+  function buildInteger(op, min, max, allowNegative) {
     let a;
     let b;
     let answer;
@@ -61,7 +93,7 @@ export function createGenerator({ rng = Math.random, now = Date.now } = {}) {
       answer = a + b;
     } else if (op === '-') {
       a = randInt(rng, min, max);
-      b = randInt(rng, min, a);
+      b = allowNegative ? randInt(rng, min, max) : randInt(rng, min, a);
       answer = a - b;
     } else if (op === '×') {
       a = randInt(rng, min, max);
@@ -74,20 +106,94 @@ export function createGenerator({ rng = Math.random, now = Date.now } = {}) {
       a = b * answer;
     }
 
-    return { a, b, op, answer, level, createdAt: now() };
+    return { a, b, op, answer, kind: 'integer' };
   }
 
-  function next(level, { ops, avoidTrivial = true } = {}) {
+  function buildDecimal(op, min, max) {
+    const low = Math.max(0, min) * 10;
+    const high = Math.max(1, max) * 10;
+    const first = randInt(rng, low, high);
+    const second = randInt(rng, low, high);
+    const [highTenths, lowTenths] = op === '-' ? [Math.max(first, second), Math.min(first, second)] : [first, second];
+    const tenths = op === '-' ? highTenths - lowTenths : highTenths + lowTenths;
+
+    return {
+      a: highTenths / 10,
+      b: lowTenths / 10,
+      op,
+      answer: tenths / 10,
+      kind: 'decimal',
+    };
+  }
+
+  function randomFraction() {
+    const denominator = DENOMINATORS[randInt(rng, 0, DENOMINATORS.length - 1)];
+    return { n: randInt(rng, 1, denominator - 1), d: denominator };
+  }
+
+  function buildFraction(op) {
+    let first = randomFraction();
+    let second = randomFraction();
+
+    if (op === '-' && first.n / first.d < second.n / second.d) {
+      [first, second] = [second, first];
+    }
+
+    let numerator;
+    let denominator;
+    if (op === '+') {
+      numerator = first.n * second.d + second.n * first.d;
+      denominator = first.d * second.d;
+    } else if (op === '-') {
+      numerator = first.n * second.d - second.n * first.d;
+      denominator = first.d * second.d;
+    } else if (op === '×') {
+      numerator = first.n * second.n;
+      denominator = first.d * second.d;
+    } else {
+      numerator = first.n * second.d;
+      denominator = first.d * second.n;
+    }
+
+    if (denominator < 0) {
+      numerator = -numerator;
+      denominator = -denominator;
+    }
+    const divisor = gcd(numerator, denominator);
+
+    return {
+      a: `${first.n}/${first.d}`,
+      b: `${second.n}/${second.d}`,
+      op,
+      answer: numerator / denominator,
+      numerator: numerator / divisor,
+      denominator: denominator / divisor,
+      kind: 'fraction',
+    };
+  }
+
+  function build(op, level, min, max, numberMode) {
+    if (numberMode === 'fraction') return buildFraction(op);
+    if (numberMode === 'decimal') return buildDecimal(op, min, max);
+    return buildInteger(op, min, max, numberMode === 'negative');
+  }
+
+  function next(level, { ops, avoidTrivial = true, numberMode = 'integer' } = {}) {
     const row = difficultyFor(level);
     const allowed = Array.isArray(ops) && ops.length
       ? row.ops.filter((op) => ops.includes(op))
       : row.ops;
-    const pool = allowed.length ? allowed : row.ops;
+    let pool = allowed.length ? allowed : row.ops;
+
+    if (numberMode === 'decimal') {
+      const exact = pool.filter((op) => op === '+' || op === '-');
+      if (exact.length) pool = exact;
+    }
 
     let problem = null;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       const op = pool[randInt(rng, 0, pool.length - 1)];
-      const candidate = build(op, level, row.min, row.max);
+      const candidate = build(op, level, row.min, row.max, numberMode);
       if (avoidTrivial && isTrivial(candidate)) continue;
       if (history.includes(signature(candidate))) continue;
       problem = candidate;
@@ -96,14 +202,10 @@ export function createGenerator({ rng = Math.random, now = Date.now } = {}) {
 
     if (!problem) {
       const op = pool[randInt(rng, 0, pool.length - 1)];
-      problem = build(op, level, row.min, row.max);
+      problem = build(op, level, row.min, row.max, numberMode);
     }
 
-    problem.id = nextId;
-    nextId += 1;
-    history.push(signature(problem));
-    while (history.length > HISTORY_SIZE) history.shift();
-    return problem;
+    return finish(problem, level);
   }
 
   return { next, reset };

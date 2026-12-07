@@ -1,3 +1,5 @@
+import { formatKoreanDate } from './report.js';
+
 export function createUI(root = document) {
   const $ = (selector) => {
     const element = root.querySelector(selector);
@@ -11,6 +13,7 @@ export function createUI(root = document) {
     live: $('#live'),
     homeBest: $('#home-best'),
     homeStats: $('#home-stats'),
+    dailyHint: $('#daily-hint'),
     hudLevel: $('#hud-level'),
     hudLives: $('#hud-lives'),
     hudTime: $('#hud-time'),
@@ -18,12 +21,17 @@ export function createUI(root = document) {
     hudCombo: $('#hud-combo'),
     hudScore: $('#hud-score'),
     timebarFill: $('#timebar-fill'),
+    versusHud: $('#versus-hud'),
+    versusP1: $('#versus-p1'),
+    versusP2: $('#versus-p2'),
+    versusTurn: $('#versus-turn'),
     problemCard: $('#problem-card'),
     problemText: $('#problem-text'),
     answerDisplay: $('#answer-display'),
     feedback: $('#feedback'),
     countdown: $('#countdown'),
     countdownValue: $('#countdown-value'),
+    extraKeys: [...root.querySelectorAll('.key--extra')],
     resultBadge: $('#result-badge'),
     resultTitle: $('#result-title'),
     resultScore: $('#result-score'),
@@ -32,8 +40,21 @@ export function createUI(root = document) {
     resultLevel: $('#result-level'),
     resultBest: $('#result-best'),
     resultBestRow: $('#result-best-row'),
+    resultBestLabel: $('#result-best-label'),
+    soloStats: $('#solo-stats'),
+    versusStats: $('#versus-stats'),
+    versusResult1: $('#versus-result-1'),
+    versusResult2: $('#versus-result-2'),
     recordsList: $('#records-list'),
     recordsEmpty: $('#records-empty'),
+    reportRange: $('#report-range'),
+    reportPlays: $('#report-plays'),
+    reportCorrect: $('#report-correct'),
+    reportWrong: $('#report-wrong'),
+    reportAccuracy: $('#report-accuracy'),
+    reportScore: $('#report-score'),
+    reportDays: $('#report-days'),
+    reportEmpty: $('#report-empty'),
     gameScreen: $('[data-screen="game"]'),
     app: $('#main'),
     skip: $('.skip'),
@@ -41,6 +62,8 @@ export function createUI(root = document) {
     btnResume: $('#btn-resume'),
     settingsForm: $('#settings-form'),
     updatesList: $('#updates-list'),
+    sharedContent: $('#shared-content'),
+    btnShare: $('#btn-share'),
   };
 
   let lastProblemId = 0;
@@ -49,6 +72,10 @@ export function createUI(root = document) {
 
   function screenElement(name) {
     return els.screens.find((element) => element.dataset.screen === name);
+  }
+
+  function formatScore(value) {
+    return value.toLocaleString('ko-KR');
   }
 
   return {
@@ -84,11 +111,13 @@ export function createUI(root = document) {
       }, 60);
     },
 
-    renderHome({ best, stats }) {
-      els.homeBest.textContent = best > 0 ? best.toLocaleString('ko-KR') : '—';
+    renderHome({ best, stats, dailyBest = 0 }) {
+      els.homeBest.textContent = best > 0 ? formatScore(best) : '—';
       els.homeStats.textContent = stats.plays > 0
         ? `${stats.plays}판 · 정답 ${stats.totalCorrect}개 · 최고 콤보 ×${stats.bestCombo}`
         : '아직 기록이 없어요';
+      els.dailyHint.hidden = dailyBest <= 0;
+      els.dailyHint.textContent = dailyBest > 0 ? `오늘 도전 최고 ${formatScore(dailyBest)}점` : '';
     },
 
     renderGame(state) {
@@ -96,7 +125,7 @@ export function createUI(root = document) {
       els.hudLives.textContent = '❤'.repeat(state.lives) + '♡'.repeat(Math.max(0, 3 - state.lives));
       els.hudLives.setAttribute('aria-label', `라이프 ${state.lives}개`);
       els.hudCombo.textContent = `×${Math.max(1, state.combo)}`;
-      els.hudScore.textContent = state.score.toLocaleString('ko-KR');
+      els.hudScore.textContent = formatScore(state.score);
 
       if (state.mode === 'practice') {
         els.hudTime.textContent = '∞';
@@ -111,6 +140,16 @@ export function createUI(root = document) {
         els.hudTimeUnit.textContent = '초';
         const ratio = Math.min(1, Math.max(0, state.timeLeftMs / state.timeLimitMs));
         els.timebarFill.style.transform = `scaleX(${ratio})`;
+      }
+
+      if (state.mode === 'versus' && state.players) {
+        els.versusHud.hidden = false;
+        const [p1, p2] = state.players;
+        els.versusP1.textContent = `P1 · ${formatScore(p1.score)}점 · ${'❤'.repeat(p1.lives)}`;
+        els.versusP2.textContent = `P2 · ${formatScore(p2.score)}점 · ${'❤'.repeat(p2.lives)}`;
+        els.versusTurn.textContent = `플레이어 ${state.currentPlayer + 1} 차례`;
+      } else {
+        els.versusHud.hidden = true;
       }
 
       if (state.problem && state.problem.id !== lastProblemId) {
@@ -130,6 +169,13 @@ export function createUI(root = document) {
 
     setMode(mode) {
       els.gameScreen.dataset.mode = mode;
+    },
+
+    setNumberMode(mode) {
+      const symbol = { negative: '-', decimal: '.', fraction: '/' }[mode];
+      for (const key of els.extraKeys) {
+        key.hidden = key.dataset.key !== symbol;
+      }
     },
 
     showPause(visible) {
@@ -168,14 +214,42 @@ export function createUI(root = document) {
     },
 
     renderResult({ summary, isPersonalBest = false, best = 0, mode = 'arcade' }) {
-      els.resultTitle.textContent = mode === 'practice' ? '연습 결과' : '게임 오버!';
-      els.resultScore.textContent = summary.score.toLocaleString('ko-KR');
+      const versus = mode === 'versus';
+      if (versus) {
+        els.resultTitle.textContent = summary.winner === null
+          ? '무승부!'
+          : `플레이어 ${summary.winner + 1} 승리!`;
+      } else if (mode === 'practice') {
+        els.resultTitle.textContent = '연습 결과';
+      } else if (mode === 'daily') {
+        els.resultTitle.textContent = '오늘의 도전';
+      } else {
+        els.resultTitle.textContent = '게임 오버!';
+      }
+
+      els.resultScore.textContent = formatScore(summary.score);
       els.resultCombo.textContent = `×${summary.maxCombo}`;
       els.resultAccuracy.textContent = `${Math.round(summary.accuracy * 100)}%`;
       els.resultLevel.textContent = String(summary.level);
-      els.resultBest.textContent = best > 0 ? best.toLocaleString('ko-KR') : '—';
-      els.resultBestRow.hidden = mode === 'practice';
+
+      els.soloStats.hidden = versus;
+      els.versusStats.hidden = !versus;
+      if (versus) {
+        const [p1, p2] = summary.players;
+        els.versusResult1.textContent = `${formatScore(p1.score)}점 · 정답 ${p1.correct} · 라이프 ${p1.lives}`;
+        els.versusResult2.textContent = `${formatScore(p2.score)}점 · 정답 ${p2.correct} · 라이프 ${p2.lives}`;
+      }
+
+      const showBest = mode === 'arcade' || mode === 'daily';
+      els.resultBestRow.hidden = !showBest;
+      if (showBest) {
+        els.resultBestLabel.textContent = mode === 'daily' ? '오늘 최고' : '최고 점수';
+        els.resultBest.textContent = best > 0 ? formatScore(best) : '—';
+      }
+
       els.resultBadge.hidden = !isPersonalBest;
+      els.resultBadge.textContent = mode === 'daily' ? '오늘 최고 점수!' : '새 최고 점수!';
+      els.btnShare.hidden = versus || mode === 'practice';
     },
 
     renderRecords(highScores) {
@@ -192,7 +266,7 @@ export function createUI(root = document) {
 
         const score = document.createElement('strong');
         score.className = 'record__score';
-        score.textContent = entry.score.toLocaleString('ko-KR');
+        score.textContent = formatScore(entry.score);
 
         const meta = document.createElement('span');
         meta.className = 'record__meta';
@@ -203,6 +277,66 @@ export function createUI(root = document) {
       });
     },
 
+    renderReport(report) {
+      els.reportRange.textContent = `${formatKoreanDate(report.start)} ~ ${formatKoreanDate(report.end)}`;
+      els.reportPlays.textContent = `${report.totals.plays}판`;
+      els.reportCorrect.textContent = `${report.totals.correct}개`;
+      els.reportWrong.textContent = `${report.totals.wrong}개`;
+      els.reportAccuracy.textContent = `${Math.round(report.accuracy * 100)}%`;
+      els.reportScore.textContent = formatScore(report.totals.score);
+      els.reportEmpty.hidden = report.activeDays > 0;
+      els.reportDays.replaceChildren();
+
+      for (const day of report.days) {
+        const item = document.createElement('li');
+        item.className = 'report-day';
+        if (day.plays === 0) item.classList.add('is-empty');
+
+        const label = document.createElement('span');
+        label.className = 'report-day__label';
+        label.textContent = day.label;
+
+        const track = document.createElement('span');
+        track.className = 'report-day__track';
+        const fill = document.createElement('span');
+        fill.className = 'report-day__fill';
+        const answered = day.correct + day.wrong;
+        fill.style.width = `${answered ? Math.round((day.correct / answered) * 100) : 0}%`;
+        track.append(fill);
+
+        const value = document.createElement('span');
+        value.className = 'report-day__value';
+        value.textContent = day.plays > 0
+          ? `정답 ${day.correct} · 오답 ${day.wrong} · ${formatScore(day.score)}점`
+          : '기록 없음';
+
+        item.append(label, track, value);
+        els.reportDays.append(item);
+      }
+    },
+
+    renderShared(result) {
+      els.sharedContent.replaceChildren();
+      const rows = [
+        ['점수', formatScore(result.score)],
+        ['최고 콤보', `×${result.maxCombo}`],
+        ['정답률', `${result.accuracy}%`],
+        ['도달 레벨', String(result.level)],
+        ['날짜', result.date || '—'],
+      ];
+
+      for (const [label, value] of rows) {
+        const row = document.createElement('div');
+        row.className = 'stats__row';
+        const term = document.createElement('dt');
+        term.textContent = label;
+        const detail = document.createElement('dd');
+        detail.textContent = value;
+        row.append(term, detail);
+        els.sharedContent.append(row);
+      }
+    },
+
     fillSettings(settings) {
       const form = els.settingsForm;
       form.elements.sound.checked = settings.sound !== false;
@@ -210,15 +344,20 @@ export function createUI(root = document) {
       for (const input of form.querySelectorAll('input[name="ops"]')) {
         input.checked = settings.practiceOps.includes(input.value);
       }
+      for (const input of form.querySelectorAll('input[name="numberMode"]')) {
+        input.checked = input.value === settings.numberMode;
+      }
     },
 
     readSettingsForm() {
       const form = els.settingsForm;
       const ops = [...form.querySelectorAll('input[name="ops"]:checked')].map((input) => input.value);
+      const numberMode = form.querySelector('input[name="numberMode"]:checked')?.value ?? 'integer';
       return {
         sound: form.elements.sound.checked,
         hardMode: form.elements.hardMode.checked,
         practiceOps: ops.length ? ops : ['+', '-'],
+        numberMode,
       };
     },
 

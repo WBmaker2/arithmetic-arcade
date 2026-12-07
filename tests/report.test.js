@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { addDays, dateKey, summarizeWeek, weekdayLabel } from '../js/report.js';
+
+test('dateKey는 로컬 날짜를 YYYY-MM-DD로 만든다', () => {
+  assert.equal(dateKey(new Date(2026, 11, 7)), '2026-12-07');
+  assert.equal(dateKey(new Date(2026, 0, 3)), '2026-01-03');
+});
+
+test('addDays는 월·연 경계를 넘는다', () => {
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDays('2026-03-01', -1), '2026-02-28');
+  assert.equal(addDays('2026-12-07', -6), '2026-12-01');
+});
+
+test('weekdayLabel은 요일을 돌려준다', () => {
+  assert.equal(weekdayLabel('2026-12-07'), '월');
+  assert.equal(weekdayLabel('2026-12-06'), '일');
+});
+
+test('summarizeWeek는 최근 7일을 오래된 날부터 채운다', () => {
+  const report = summarizeWeek([], '2026-12-07');
+  assert.equal(report.start, '2026-12-01');
+  assert.equal(report.end, '2026-12-07');
+  assert.equal(report.days.length, 7);
+  assert.equal(report.days[0].date, '2026-12-01');
+  assert.equal(report.days[6].date, '2026-12-07');
+  assert.equal(report.days[6].label, '오늘');
+  assert.equal(report.days[0].label, '화요일');
+  assert.equal(report.totals.plays, 0);
+  assert.equal(report.accuracy, 0);
+  assert.equal(report.activeDays, 0);
+});
+
+test('summarizeWeek는 기간 안의 기록만 합산한다', () => {
+  const stats = [
+    { date: '2026-11-30', correct: 9, wrong: 1, score: 90, plays: 1 },
+    { date: '2026-12-02', correct: 3, wrong: 1, score: 30, plays: 2 },
+    { date: '2026-12-07', correct: 5, wrong: 5, score: 50, plays: 1 },
+    { date: '2026-12-08', correct: 7, wrong: 0, score: 70, plays: 1 },
+  ];
+  const report = summarizeWeek(stats, '2026-12-07');
+  assert.deepEqual(report.totals, { correct: 8, wrong: 6, score: 80, plays: 3 });
+  assert.equal(report.accuracy, 8 / 14);
+  assert.equal(report.activeDays, 2);
+  assert.equal(report.days.find((day) => day.date === '2026-12-02').plays, 2);
+});
+
+test('summarizeWeek는 7일이 아닌 기간도 지원한다', () => {
+  const report = summarizeWeek([], '2026-12-07', 3);
+  assert.equal(report.days.length, 3);
+  assert.equal(report.start, '2026-12-05');
+});

@@ -5,7 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f1222">
   <meta name="description" content="제한 시간 안에 사칙연산을 풀며 콤보를 쌓는 암산 아케이드 게임">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>사칙연산 아케이드</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="js/app.js"></script>
 </head>
@@ -27,10 +31,16 @@
           <button class="btn btn--primary btn-pulse" id="btn-start" type="button" data-focus>
             <span aria-hidden="true">▶</span> 시작
           </button>
-          <button class="btn" id="btn-practice" type="button">연습 모드</button>
           <div class="actions__row">
-            <button class="btn btn--ghost" id="btn-records" type="button">기록</button>
-            <button class="btn btn--ghost" id="btn-settings" type="button">설정</button>
+            <button class="btn" id="btn-practice" type="button">연습 모드</button>
+            <button class="btn" id="btn-daily" type="button">오늘의 도전</button>
+          </div>
+          <p class="hint" id="daily-hint" hidden></p>
+          <button class="btn" id="btn-versus" type="button">2인 대전</button>
+          <div class="actions__row actions__row--three">
+            <button class="btn btn--ghost btn--sm" id="btn-records" type="button">기록</button>
+            <button class="btn btn--ghost btn--sm" id="btn-report" type="button">리포트</button>
+            <button class="btn btn--ghost btn--sm" id="btn-settings" type="button">설정</button>
           </div>
           <button class="linkish" id="btn-updates" type="button">업데이트 내역</button>
         </div>
@@ -58,6 +68,11 @@
         <span>콤보 <strong id="hud-combo">×1</strong></span>
         <span>점수 <strong id="hud-score">0</strong></span>
       </p>
+      <div class="versus" id="versus-hud" hidden>
+        <span class="versus__turn" id="versus-turn">플레이어 1 차례</span>
+        <span class="versus__side" id="versus-p1">P1 · 0점</span>
+        <span class="versus__side versus__side--right" id="versus-p2">P2 · 0점</span>
+      </div>
       <div class="card" id="problem-card">
         <p class="problem" id="problem-text" aria-live="polite" aria-atomic="true">준비…</p>
         <output class="answer is-empty" id="answer-display" aria-label="입력한 답">—</output>
@@ -76,6 +91,9 @@
         <button class="key" type="button" data-key="back" aria-label="한 글자 지우기">⌫</button>
         <button class="key" type="button" data-key="0">0</button>
         <button class="key key--submit" type="button" data-key="submit" aria-label="정답 제출">✓</button>
+        <button class="key key--extra" type="button" data-key="-" hidden aria-label="빼기 기호">−</button>
+        <button class="key key--extra" type="button" data-key="." hidden aria-label="소수점">.</button>
+        <button class="key key--extra" type="button" data-key="/" hidden aria-label="분수 기호">/</button>
       </div>
       <div class="countdown" id="countdown" hidden aria-hidden="true">
         <span id="countdown-value">3</span>
@@ -86,16 +104,23 @@
       <div class="panel">
         <p class="badge" id="result-badge" hidden>새 최고 점수!</p>
         <h2 class="title" id="result-title" tabindex="-1" data-focus>게임 오버!</h2>
-        <dl class="stats">
+        <dl class="stats" id="solo-stats">
           <div class="stats__row"><dt>점수</dt><dd id="result-score">0</dd></div>
           <div class="stats__row"><dt>최고 콤보</dt><dd id="result-combo">×0</dd></div>
           <div class="stats__row"><dt>정답률</dt><dd id="result-accuracy">0%</dd></div>
           <div class="stats__row"><dt>도달 레벨</dt><dd id="result-level">1</dd></div>
-          <div class="stats__row" id="result-best-row"><dt>최고 점수</dt><dd id="result-best">—</dd></div>
+          <div class="stats__row" id="result-best-row"><dt id="result-best-label">최고 점수</dt><dd id="result-best">—</dd></div>
+        </dl>
+        <dl class="stats" id="versus-stats" hidden>
+          <div class="stats__row"><dt>플레이어 1</dt><dd id="versus-result-1">0점</dd></div>
+          <div class="stats__row"><dt>플레이어 2</dt><dd id="versus-result-2">0점</dd></div>
         </dl>
         <div class="actions">
           <button class="btn btn--primary btn-pulse" id="btn-restart" type="button">다시 시작</button>
-          <button class="btn btn--ghost" id="btn-home" type="button">홈으로</button>
+          <div class="actions__row">
+            <button class="btn btn--ghost" id="btn-home" type="button">홈으로</button>
+            <button class="btn btn--ghost" id="btn-share" type="button">결과 공유</button>
+          </div>
         </div>
       </div>
     </section>
@@ -106,6 +131,23 @@
         <p class="muted" id="records-empty">아직 기록이 없어요. 첫 판을 시작해 보세요!</p>
         <ol class="records" id="records-list"></ol>
         <button class="btn btn--ghost" id="btn-records-back" type="button">홈으로</button>
+      </div>
+    </section>
+
+    <section class="screen screen--report" data-screen="report" hidden aria-labelledby="report-title">
+      <div class="panel">
+        <h2 class="title title--sm" id="report-title" tabindex="-1" data-focus>이번 주 리포트</h2>
+        <p class="muted" id="report-range"></p>
+        <dl class="stats">
+          <div class="stats__row"><dt>플레이</dt><dd id="report-plays">0판</dd></div>
+          <div class="stats__row"><dt>정답</dt><dd id="report-correct">0개</dd></div>
+          <div class="stats__row"><dt>오답</dt><dd id="report-wrong">0개</dd></div>
+          <div class="stats__row"><dt>정답률</dt><dd id="report-accuracy">0%</dd></div>
+          <div class="stats__row"><dt>점수 합계</dt><dd id="report-score">0</dd></div>
+        </dl>
+        <ul class="report-days" id="report-days"></ul>
+        <p class="muted" id="report-empty" hidden>이번 주 기록이 아직 없어요. 한 판 플레이해 볼까요?</p>
+        <button class="btn btn--ghost" id="btn-report-back" type="button">홈으로</button>
       </div>
     </section>
 
@@ -127,6 +169,13 @@
             <label class="chip"><input type="checkbox" name="ops" value="-" checked> 뺄셈</label>
             <label class="chip"><input type="checkbox" name="ops" value="×"> 곱셈</label>
             <label class="chip"><input type="checkbox" name="ops" value="÷"> 나눗셈</label>
+          </fieldset>
+          <fieldset class="fieldset">
+            <legend>숫자 종류</legend>
+            <label class="chip"><input type="radio" name="numberMode" value="integer" checked> 정수</label>
+            <label class="chip"><input type="radio" name="numberMode" value="negative"> 음수</label>
+            <label class="chip"><input type="radio" name="numberMode" value="decimal"> 소수</label>
+            <label class="chip"><input type="radio" name="numberMode" value="fraction"> 분수</label>
           </fieldset>
           <div class="actions">
             <button class="btn btn--primary" type="submit">저장</button>
@@ -150,6 +199,16 @@
     <div class="dialog__body">
       <h2 id="updates-title">업데이트 내역</h2>
       <ol class="updates" id="updates-list"></ol>
+    </div>
+    <form method="dialog" class="dialog__actions">
+      <button class="btn btn--primary" value="close">닫기</button>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="shared-dialog" aria-labelledby="shared-title">
+    <div class="dialog__body">
+      <h2 id="shared-title">공유된 기록</h2>
+      <dl class="stats" id="shared-content"></dl>
     </div>
     <form method="dialog" class="dialog__actions">
       <button class="btn btn--primary" value="close">닫기</button>

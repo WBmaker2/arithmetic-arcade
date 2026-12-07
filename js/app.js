@@ -1,8 +1,11 @@
-import { createGame } from './engine.js';
+import { createGame, DAILY_PROBLEMS } from './engine.js';
 import { createStore } from './storage.js';
 import { createUI } from './ui.js';
 import { createAudio } from './audio.js';
 import { UPDATES } from './updates.js';
+import { createSeededRng, seedFromString } from './generator.js';
+import { dateKey, summarizeWeek } from './report.js';
+import { decodeSharedResult, encodeSharedResult } from './share.js';
 
 const ui = createUI(document);
 const game = createGame({ onEvent: handleEvent });
@@ -10,12 +13,15 @@ const store = createStore();
 const settings = store.getSettings();
 const audio = createAudio({ enabled: settings.sound });
 const updatesDialog = document.querySelector('#updates-dialog');
+const sharedDialog = document.querySelector('#shared-dialog');
 
 let screen = 'home';
 let input = '';
 let frame = 0;
 let autoPaused = false;
 let lastMode = 'arcade';
+let activeNumberMode = 'integer';
+let lastSummary = null;
 
 function showScreen(name) {
   screen = name;
@@ -49,7 +55,12 @@ function renderFrame() {
 }
 
 function renderHome() {
-  ui.renderHome({ best: store.bestScore(), stats: store.getStats() });
+  const today = store.getDaily()[dateKey()];
+  ui.renderHome({
+    best: store.bestScore(),
+    stats: store.getStats(),
+    dailyBest: today?.bestScore ?? 0,
+  });
 }
 
 function showRecords() {
@@ -57,20 +68,38 @@ function showRecords() {
   showScreen('records');
 }
 
+function showReport() {
+  ui.renderReport(summarizeWeek(store.getDailyStats(), dateKey(), 7));
+  showScreen('report');
+}
+
 function startGame(mode = 'arcade') {
   lastMode = mode;
   autoPaused = false;
+  lastSummary = null;
   input = '';
+  activeNumberMode = mode === 'daily' ? 'integer' : settings.numberMode;
   ui.renderAnswer('');
   ui.clearFeedback();
   ui.resetProblem();
   ui.setMode(mode);
+  ui.setNumberMode(activeNumberMode);
   showScreen('game');
-  game.start({
+
+  const options = {
     mode,
-    hardMode: settings.hardMode,
+    hardMode: mode === 'daily' ? false : settings.hardMode,
+    numberMode: activeNumberMode,
     ops: mode === 'practice' ? settings.practiceOps : null,
-  });
+  };
+
+  if (mode === 'daily') {
+    // 모두 같은 문제를 풀도록 날짜를 시드로 쓴다.
+    options.maxProblems = DAILY_PROBLEMS;
+    options.rng = createSeededRng(seedFromString(dateKey()));
+  }
+
+  game.start(options);
   audio.unlock();
   renderFrame();
 }
@@ -85,10 +114,25 @@ function press(key) {
     submit();
     return;
   }
-  if (!/^\d$/.test(key)) return;
+
+  const symbol = { negative: '-', decimal: '.', fraction: '/' }[activeNumberMode];
+  if (!/^\d$/.test(key) && key !== symbol) return;
   if (game.getState().status !== 'playing') return;
-  if (input.length >= 4) return;
-  input = input === '0' ? key : input + key;
+  if (input.length >= 8) return;
+
+  if (key === '-' || key === '.' || key === '/') {
+    if (key === '-') {
+      if (input.length > 0) return;
+    } else if (!input || input.includes(key) || input.endsWith('-')) {
+      return;
+    }
+    input += key;
+  } else if (input === '0') {
+    input = key;
+  } else {
+    input += key;
+  }
+
   ui.renderAnswer(input);
 }
 
@@ -139,6 +183,18 @@ function openSettings() {
   showScreen('settings');
 }
 
+async function shareResult() {
+  if (!lastSummary) return;
+  const code = encodeSharedResult(lastSummary, dateKey());
+  const url = `${location.origin}${location.pathname}#r=${code}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    ui.announce('공유 링크를 복사했어요.');
+  } catch {
+    window.prompt('이 링크를 복사해 공유하세요.', url);
+  }
+}
+
 document.querySelector('#keypad').addEventListener('click', (event) => {
   const button = event.target.closest('button[data-key]');
   if (!button) return;
@@ -150,6 +206,7 @@ document.querySelector('#keypad').addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+
   if (event.key === 'Escape') {
     if (screen === 'game') {
       event.preventDefault();
@@ -157,8 +214,10 @@ document.addEventListener('keydown', (event) => {
     }
     return;
   }
+
   if (screen !== 'game') return;
-  if (/^\d$/.test(event.key)) {
+
+  if (/^\d$/.test(event.key) || ['-', '.', '/'].includes(event.key)) {
     event.preventDefault();
     press(event.key);
     return;
@@ -218,17 +277,37 @@ function handleEvent(event) {
       break;
     case 'over': {
       audio.over();
-      const ranked = lastMode === 'arcade';
-      const result = store.recordPlay(event.summary, { ranked });
-      if (!result.saved) {
-        ui.setBanner('이 브라우저에서는 기록을 저장할 수 없어요. 이번 판 기록만 남습니다.');
+      const summary = event.summary;
+      lastSummary = summary;
+
+      if (lastMode === 'versus') {
+        store.recordPlay(summary, { ranked: false });
+        store.recordVersus(summary.winner);
+        ui.renderResult({ summary, mode: 'versus' });
+      } else if (lastMode === 'daily') {
+        store.recordPlay(summary, { ranked: false });
+        const daily = store.recordDaily(dateKey(), summary);
+        ui.renderResult({
+          summary,
+          mode: 'daily',
+          best: daily.entry.bestScore,
+          isPersonalBest: daily.isPersonalBest,
+        });
+        renderHome();
+      } else {
+        const ranked = lastMode === 'arcade';
+        const result = store.recordPlay(summary, { ranked });
+        if (!result.saved) {
+          ui.setBanner('이 브라우저에서는 기록을 저장할 수 없어요. 이번 판 기록만 남습니다.');
+        }
+        ui.renderResult({
+          summary,
+          isPersonalBest: result.isPersonalBest,
+          best: result.data.highScores[0]?.score ?? 0,
+          mode: lastMode,
+        });
       }
-      ui.renderResult({
-        summary: event.summary,
-        isPersonalBest: result.isPersonalBest,
-        best: result.data.highScores[0]?.score ?? 0,
-        mode: lastMode,
-      });
+
       showScreen('result');
       break;
     }
@@ -239,7 +318,10 @@ function handleEvent(event) {
 
 document.querySelector('#btn-start').addEventListener('click', () => startGame('arcade'));
 document.querySelector('#btn-practice').addEventListener('click', () => startGame('practice'));
+document.querySelector('#btn-daily').addEventListener('click', () => startGame('daily'));
+document.querySelector('#btn-versus').addEventListener('click', () => startGame('versus'));
 document.querySelector('#btn-restart').addEventListener('click', () => startGame(lastMode));
+document.querySelector('#btn-share').addEventListener('click', shareResult);
 document.querySelector('#btn-home').addEventListener('click', () => {
   game.abandon();
   renderHome();
@@ -247,6 +329,11 @@ document.querySelector('#btn-home').addEventListener('click', () => {
 });
 document.querySelector('#btn-records').addEventListener('click', showRecords);
 document.querySelector('#btn-records-back').addEventListener('click', () => {
+  renderHome();
+  showScreen('home');
+});
+document.querySelector('#btn-report').addEventListener('click', showReport);
+document.querySelector('#btn-report-back').addEventListener('click', () => {
   renderHome();
   showScreen('home');
 });
@@ -279,6 +366,23 @@ updatesDialog.addEventListener('click', (event) => {
   if (event.target === updatesDialog) updatesDialog.close();
 });
 
+sharedDialog.addEventListener('click', (event) => {
+  if (event.target === sharedDialog) sharedDialog.close();
+});
+
+sharedDialog.addEventListener('close', () => {
+  history.replaceState(null, '', `${location.pathname}${location.search}`);
+});
+
+const sharedCode = location.hash.match(/^#r=([A-Za-z0-9_-]+)$/)?.[1];
+if (sharedCode) {
+  const shared = decodeSharedResult(sharedCode);
+  if (shared) {
+    ui.renderShared(shared);
+    sharedDialog.showModal();
+  }
+}
+
 if (store.isMemoryMode()) {
   ui.setBanner('이 브라우저에서는 기록을 저장할 수 없어요. 이번 판 기록만 남습니다.');
 }
@@ -288,3 +392,9 @@ ui.renderUpdates(UPDATES);
 renderHome();
 ui.showScreen('home');
 ui.focusStart('home');
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}

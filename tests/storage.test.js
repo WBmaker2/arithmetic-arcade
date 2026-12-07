@@ -98,3 +98,60 @@ test('저장에 실패하면 메모리 모드로 계속 동작한다', () => {
   assert.equal(store.getSettings().sound, false);
   assert.equal(store.recordPlay(play()).saved, false);
 });
+
+test('v1 저장 데이터를 v2로 옮기고 기존 기록을 보존한다', () => {
+  const legacy = {
+    settings: { sound: false, hardMode: true },
+    highScores: [{ score: 320, maxCombo: 4, accuracy: 0.8, level: 3, date: '2026-12-01' }],
+    stats: { totalCorrect: 12, totalWrong: 3, bestCombo: 4, plays: 2 },
+  };
+  const backend = memoryBackend({ 'arithmetic-arcade:v1': JSON.stringify(legacy) });
+  const store = createStore({ backend });
+
+  assert.equal(store.getSettings().sound, false);
+  assert.equal(store.getSettings().hardMode, true);
+  assert.equal(store.getSettings().numberMode, 'integer');
+  assert.equal(store.bestScore(), 320);
+  assert.equal(store.getStats().plays, 2);
+  assert.ok(backend.map.has('arithmetic-arcade:v2'), 'v2 키로 저장되어야 한다');
+});
+
+test('플레이할 때마다 오늘의 통계가 쌓인다', () => {
+  const store = createStore({ backend: memoryBackend(), today: () => '2026-12-07' });
+  store.recordPlay(play({ correct: 3, wrong: 1, score: 40 }));
+  store.recordPlay(play({ correct: 2, wrong: 2, score: 20 }));
+
+  const [day] = store.getDailyStats();
+  assert.equal(day.date, '2026-12-07');
+  assert.equal(day.correct, 5);
+  assert.equal(day.wrong, 3);
+  assert.equal(day.score, 60);
+  assert.equal(day.plays, 2);
+});
+
+test('일일 도전은 날짜별 최고 점수만 남긴다', () => {
+  const store = createStore({ backend: memoryBackend() });
+  const first = store.recordDaily('2026-12-07', play({ score: 120, correct: 8, wrong: 2 }));
+  assert.equal(first.isPersonalBest, true);
+  assert.equal(first.entry.bestScore, 120);
+
+  const lower = store.recordDaily('2026-12-07', play({ score: 80 }));
+  assert.equal(lower.isPersonalBest, false);
+  assert.equal(lower.entry.bestScore, 120);
+  assert.equal(lower.entry.attempts, 2);
+  assert.equal(lower.entry.correct, 8);
+
+  const higher = store.recordDaily('2026-12-07', play({ score: 200, correct: 10, wrong: 0 }));
+  assert.equal(higher.isPersonalBest, true);
+  assert.equal(higher.entry.bestScore, 200);
+  assert.equal(higher.entry.correct, 10);
+  assert.equal(store.getDaily()['2026-12-07'].bestScore, 200);
+});
+
+test('2인 대전 전적을 센다', () => {
+  const store = createStore({ backend: memoryBackend() });
+  store.recordVersus(0);
+  store.recordVersus(1);
+  store.recordVersus(0);
+  assert.deepEqual(store.getVersus(), { wins: [2, 1], plays: 3 });
+});

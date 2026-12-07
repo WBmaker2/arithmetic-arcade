@@ -1,3 +1,4 @@
+import { evaluateAnswer } from './answer.js';
 import { createGenerator } from './generator.js';
 import { accuracy, LEVEL_STEP, problemScore, timeLimitMs } from './scoring.js';
 
@@ -5,6 +6,12 @@ export const START_LIVES = 3;
 export const COUNTDOWN_MS = 3000;
 export const FEEDBACK_CORRECT_MS = 300;
 export const FEEDBACK_WRONG_MS = 900;
+export const DAILY_PROBLEMS = 10;
+export const MAX_ANSWER_LENGTH = 8;
+
+function createPlayer() {
+  return { score: 0, lives: START_LIVES, combo: 0, maxCombo: 0, correct: 0, wrong: 0 };
+}
 
 function createState() {
   return {
@@ -28,6 +35,8 @@ function createState() {
     frozenProblemMs: 0,
     frozenCountdownMs: 0,
     frozenFeedbackMs: 0,
+    players: null,
+    currentPlayer: 0,
   };
 }
 
@@ -36,14 +45,17 @@ export function createGame({
   now = () => performance.now(),
   onEvent = () => {},
 } = {}) {
-  const generator = createGenerator({ rng });
-  let session = { mode: 'arcade', hardMode: false, ops: null };
+  let generator = createGenerator({ rng });
+  let session = { mode: 'arcade', hardMode: false, ops: null, maxProblems: 0, numberMode: 'integer' };
   let state = createState();
 
   const emit = (event) => onEvent(event);
 
   function beginProblem() {
-    state.problem = generator.next(state.level, { ops: session.ops ?? undefined });
+    state.problem = generator.next(state.level, {
+      ops: session.ops ?? undefined,
+      numberMode: session.numberMode,
+    });
     state.timeLimitMs = session.mode === 'practice' ? 0 : timeLimitMs(state.level, session.hardMode);
     state.deadline = session.mode === 'practice' ? Infinity : now() + state.timeLimitMs;
     state.status = 'playing';
@@ -51,18 +63,72 @@ export function createGame({
     emit({ type: 'problem', problem: state.problem, timeLimitMs: state.timeLimitMs });
   }
 
+  function saveCurrentPlayer() {
+    if (!state.players) return;
+    state.players[state.currentPlayer] = {
+      score: state.score,
+      lives: state.lives,
+      combo: state.combo,
+      maxCombo: state.maxCombo,
+      correct: state.correct,
+      wrong: state.wrong,
+    };
+  }
+
+  function loadPlayer(index) {
+    const player = state.players[index];
+    state.score = player.score;
+    state.lives = player.lives;
+    state.combo = player.combo;
+    state.maxCombo = player.maxCombo;
+    state.correct = player.correct;
+    state.wrong = player.wrong;
+  }
+
+  function playersView() {
+    if (!state.players) return null;
+    return state.players.map((player, index) => (
+      index === state.currentPlayer
+        ? {
+            ...player,
+            score: state.score,
+            lives: state.lives,
+            combo: state.combo,
+            maxCombo: state.maxCombo,
+            correct: state.correct,
+            wrong: state.wrong,
+          }
+        : { ...player }
+    ));
+  }
+
   function getSummary() {
-    return {
+    const summary = {
       score: state.score,
       maxCombo: state.maxCombo,
       correct: state.correct,
       wrong: state.wrong,
       accuracy: accuracy(state.correct, state.wrong),
       level: state.level,
+      mode: session.mode,
     };
+
+    if (session.mode === 'versus' && state.players) {
+      const players = state.players;
+      summary.winner = players[0].lives === 0 ? 1 : players[1].lives === 0 ? 0 : null;
+      summary.players = players.map((player) => ({ ...player }));
+      summary.score = players[0].score + players[1].score;
+      summary.maxCombo = Math.max(players[0].maxCombo, players[1].maxCombo);
+      summary.correct = players[0].correct + players[1].correct;
+      summary.wrong = players[0].wrong + players[1].wrong;
+      summary.accuracy = accuracy(summary.correct, summary.wrong);
+    }
+
+    return summary;
   }
 
   function finish() {
+    if (session.mode === 'versus') saveCurrentPlayer();
     state.status = 'over';
     state.lastResult = null;
     emit({ type: 'over', summary: getSummary() });
@@ -81,13 +147,13 @@ export function createGame({
       const gained = problemScore({ level: state.level, combo: state.combo, timeLeftMs });
       state.score += gained;
       state.solvedInLevel += 1;
-      state.lastResult = { correct: true, answer: problem.answer, gained };
+      state.lastResult = { correct: true, answer: problem.answerText ?? problem.answer, gained };
       state.status = 'feedback';
       state.feedbackEndsAt = now() + FEEDBACK_CORRECT_MS;
       emit({
         type: 'correct',
         problem,
-        answer: problem.answer,
+        answer: problem.answerText ?? problem.answer,
         gained,
         combo: state.combo,
         timeLeftMs,
@@ -103,24 +169,39 @@ export function createGame({
 
     state.wrong += 1;
     state.combo = 0;
-    if (session.mode !== 'practice') {
+    if (session.mode === 'arcade' || session.mode === 'versus') {
       state.lives = Math.max(0, state.lives - 1);
       state.pendingOver = state.lives === 0;
     }
-    state.lastResult = { correct: false, answer: problem.answer, gained: 0, reason };
+    state.lastResult = { correct: false, answer: problem.answerText ?? problem.answer, gained: 0, reason };
     state.status = 'feedback';
     state.feedbackEndsAt = now() + FEEDBACK_WRONG_MS;
-    emit({ type: 'wrong', problem, answer: problem.answer, reason, lives: state.lives });
+    emit({
+      type: 'wrong',
+      problem,
+      answer: problem.answerText ?? problem.answer,
+      reason,
+      lives: state.lives,
+    });
   }
 
   function start(options = {}) {
+    const mode = ['practice', 'daily', 'versus'].includes(options.mode) ? options.mode : 'arcade';
     session = {
-      mode: options.mode === 'practice' ? 'practice' : 'arcade',
+      mode,
       hardMode: options.hardMode === true,
       ops: Array.isArray(options.ops) && options.ops.length ? [...options.ops] : null,
+      maxProblems: Number.isFinite(options.maxProblems)
+        ? Math.max(0, Math.floor(options.maxProblems))
+        : 0,
+      numberMode: options.numberMode ?? 'integer',
     };
-    generator.reset();
+    generator = createGenerator({ rng: options.rng ?? rng });
     state = createState();
+    if (mode === 'versus') {
+      state.players = [createPlayer(), createPlayer()];
+      state.currentPlayer = 0;
+    }
     state.status = 'countdown';
     state.countdownEndsAt = now() + COUNTDOWN_MS;
   }
@@ -135,8 +216,20 @@ export function createGame({
 
     if (state.status === 'feedback') {
       if (time >= state.feedbackEndsAt) {
-        if (state.pendingOver) finish();
-        else beginProblem();
+        if (state.pendingOver) {
+          finish();
+          return;
+        }
+        if (session.maxProblems > 0 && state.correct + state.wrong >= session.maxProblems) {
+          finish();
+          return;
+        }
+        if (session.mode === 'versus') {
+          saveCurrentPlayer();
+          state.currentPlayer = 1 - state.currentPlayer;
+          loadPlayer(state.currentPlayer);
+        }
+        beginProblem();
       }
       return;
     }
@@ -149,8 +242,10 @@ export function createGame({
   function submit(raw) {
     if (state.status !== 'playing') return { accepted: false, correct: false };
     const text = String(raw ?? '').trim();
-    if (!/^\d{1,4}$/.test(text)) return { accepted: false, correct: false };
-    const correct = Number(text) === state.problem.answer;
+    if (!text || text.length > MAX_ANSWER_LENGTH) return { accepted: false, correct: false };
+    const verdict = evaluateAnswer(state.problem, text);
+    if (verdict === 'invalid') return { accepted: false, correct: false };
+    const correct = verdict === 'correct';
     resolve(correct, correct ? 'correct' : 'wrong');
     return { accepted: true, correct };
   }
@@ -206,6 +301,7 @@ export function createGame({
     return {
       status: state.status,
       mode: session.mode,
+      numberMode: session.numberMode,
       score: state.score,
       combo: state.combo,
       maxCombo: state.maxCombo,
@@ -218,6 +314,9 @@ export function createGame({
       timeLimitMs: state.timeLimitMs,
       timeLeftMs,
       countdownMsLeft,
+      players: playersView(),
+      currentPlayer: state.currentPlayer,
+      maxProblems: session.maxProblems,
     };
   }
 
