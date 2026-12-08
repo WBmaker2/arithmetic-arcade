@@ -6,7 +6,8 @@ import { UPDATES } from './updates.js';
 import { createSeededRng, seedFromString } from './generator.js';
 import { activeStreak, dateKey, summarizeWeek } from './report.js';
 import { decodeSharedResult, encodeSharedResult } from './share.js';
-import { ACHIEVEMENTS, evaluateAchievements } from './achievements.js';
+import { ACHIEVEMENTS, evaluateAchievements, evaluateGoals } from './achievements.js';
+import { shouldShowIosInstallHint } from './platform.js';
 
 const DIFFICULTIES = {
   auto: { startLevel: 1, timeScale: 1 },
@@ -32,7 +33,7 @@ let lastMode = 'arcade';
 let activeNumberMode = 'integer';
 let lastSummary = null;
 let lastMistakes = [];
-let reviewFromNotebook = false;
+let reviewQueue = [];
 
 function applyTheme(theme = settings.theme) {
   const resolved = theme === 'system' ? (themeMedia.matches ? 'light' : 'dark') : theme;
@@ -88,6 +89,21 @@ function renderHome() {
   });
 }
 
+function applyTextSize(size = settings.textSize) {
+  document.documentElement.dataset.text = size;
+}
+
+function weakestOp(opStats) {
+  let weakest = null;
+  for (const [op, entry] of Object.entries(opStats)) {
+    const total = entry.correct + entry.wrong;
+    if (total < 5) continue;
+    const ratio = entry.correct / total;
+    if (!weakest || ratio < weakest.ratio) weakest = { op, ratio };
+  }
+  return weakest?.op ?? null;
+}
+
 function showRecords() {
   ui.renderRecords(store.getHighScores());
   ui.renderRecordsSummary({
@@ -95,7 +111,14 @@ function showRecords() {
     dailyBest: Math.max(0, ...Object.values(store.getDaily()).map((entry) => entry.bestScore)),
     versus: store.getVersus(),
   });
-  ui.renderMistakes(store.getMistakes());
+  const opStats = store.getOpStats();
+  ui.renderOpStats(opStats, weakestOp(opStats));
+  ui.renderGoals(evaluateGoals({
+    opStats,
+    stats: store.getStats(),
+    highScores: store.getHighScores(),
+  }));
+  ui.renderMistakes(store.getMistakes(), dateKey());
   ui.renderBadges(ACHIEVEMENTS, store.getAchievements());
   showScreen('records');
 }
@@ -151,9 +174,14 @@ function startGame(mode = 'arcade', extra = {}) {
 
   if (mode === 'review') {
     options.problems = extra.problems ?? [];
+    reviewQueue = options.problems;
     options.startLevel = 1;
     options.timeScale = 1;
+  } else {
+    reviewQueue = [];
   }
+
+  if (extra.column) options.twoDigit = true;
 
   game.start(options);
   audio.unlock();
@@ -391,10 +419,13 @@ function handleEvent(event) {
       resultOptions.canReview = lastMistakes.length > 0 && lastMode !== 'versus';
 
       if (lastMode !== 'versus') {
-        if (reviewFromNotebook) store.clearMistakes();
-        store.addMistakes(lastMistakes);
+        if (lastMode === 'review' && reviewQueue.length) {
+          store.gradeMistakes(reviewQueue, event.outcomes ?? [], dateKey());
+        } else {
+          store.addMistakes(lastMistakes, dateKey());
+        }
       }
-      reviewFromNotebook = false;
+      reviewQueue = [];
 
       ui.renderResult(resultOptions);
       showScreen('result');
@@ -412,7 +443,13 @@ document.querySelector('#btn-daily').addEventListener('click', () => startGame('
 document.querySelector('#btn-versus').addEventListener('click', () => startGame('versus'));
 
 for (const button of document.querySelectorAll('[data-drill]')) {
-  button.addEventListener('click', () => startGame('practice', { ops: [button.dataset.drill] }));
+  button.addEventListener('click', () => {
+    if (button.dataset.drill === 'column') {
+      startGame('practice', { column: true, ops: ['+', '-'] });
+    } else {
+      startGame('practice', { ops: [button.dataset.drill] });
+    }
+  });
 }
 
 document.querySelector('#btn-drill-back').addEventListener('click', () => {
@@ -426,10 +463,15 @@ document.querySelector('#btn-review').addEventListener('click', () => {
   if (lastMistakes.length) startGame('review', { problems: lastMistakes });
 });
 document.querySelector('#btn-mistakes-practice').addEventListener('click', () => {
-  const problems = store.getMistakes();
-  if (!problems.length) return;
-  reviewFromNotebook = true;
-  startGame('review', { problems });
+  const all = store.getMistakes();
+  if (!all.length) return;
+  const today = dateKey();
+  const due = all.filter((item) => !item.dueDate || item.dueDate <= today);
+  startGame('review', { problems: due.length ? due : all });
+});
+document.querySelector('#btn-weak-practice').addEventListener('click', (event) => {
+  const op = event.currentTarget.dataset.op;
+  if (op) startGame('practice', { ops: [op] });
 });
 document.querySelector('#btn-share').addEventListener('click', shareResult);
 document.querySelector('#btn-home').addEventListener('click', () => {
@@ -471,6 +513,16 @@ document.querySelector('#btn-updates').addEventListener('click', () => {
 
 let installPrompt = null;
 const installButton = document.querySelector('#btn-install');
+const iosDialog = document.querySelector('#ios-dialog');
+const standalone = window.matchMedia('(display-mode: standalone)').matches
+  || window.navigator.standalone === true;
+const iosInstallHint = shouldShowIosInstallHint({
+  userAgent: navigator.userAgent,
+  maxTouchPoints: navigator.maxTouchPoints ?? 0,
+  standalone,
+});
+
+if (iosInstallHint) installButton.hidden = false;
 
 window.addEventListener('beforeinstallprompt', (event) => {
   event.preventDefault();
@@ -479,11 +531,63 @@ window.addEventListener('beforeinstallprompt', (event) => {
 });
 
 installButton.addEventListener('click', async () => {
-  if (!installPrompt) return;
+  if (!installPrompt) {
+    if (iosInstallHint) iosDialog.showModal();
+    return;
+  }
   installPrompt.prompt();
   await installPrompt.userChoice;
   installPrompt = null;
   installButton.hidden = true;
+});
+
+document.querySelector('#btn-export').addEventListener('click', () => {
+  const data = store.exportData();
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `arithmetic-arcade-${dateKey()}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  ui.announce('기록 파일을 내보냈어요.');
+});
+
+const importFile = document.querySelector('#import-file');
+document.querySelector('#btn-import').addEventListener('click', () => importFile.click());
+importFile.addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  let raw = null;
+  try {
+    raw = JSON.parse(await file.text());
+  } catch {
+    raw = null;
+  }
+  event.target.value = '';
+  if (!raw || typeof raw !== 'object') {
+    ui.setBanner('가져올 수 없는 파일이에요. 내보낸 기록 파일(.json)을 골라 주세요.');
+    return;
+  }
+  if (!window.confirm('지금 기록을 이 파일의 기록으로 바꿀까요?')) return;
+
+  const data = store.importData(raw);
+  if (!data) {
+    ui.setBanner('가져올 수 없는 파일이에요. 내보낸 기록 파일(.json)을 골라 주세요.');
+    return;
+  }
+  Object.assign(settings, data.settings);
+  audio.setEnabled(settings.sound);
+  audio.setTheme(settings.soundTheme);
+  applyTheme(settings.theme);
+  applyTextSize(settings.textSize);
+  ui.setPlayerNames(settings.playerNames);
+  ui.fillSettings(settings);
+  renderHome();
+  showScreen('home');
+  ui.announce('기록을 가져왔어요.');
 });
 
 window.addEventListener('appinstalled', () => {
@@ -499,6 +603,8 @@ document.querySelector('#settings-form').addEventListener('submit', (event) => {
   audio.setEnabled(saved.sound);
   audio.setTheme(saved.soundTheme);
   applyTheme(saved.theme);
+  applyTextSize(saved.textSize);
+  ui.setPlayerNames(saved.playerNames);
   ui.fillSettings(saved);
   ui.announce('설정을 저장했어요.');
   renderHome();
@@ -535,6 +641,8 @@ if (store.isMemoryMode()) {
 }
 
 applyTheme();
+applyTextSize();
+ui.setPlayerNames(settings.playerNames);
 ui.fillSettings(settings);
 ui.renderUpdates(UPDATES);
 renderHome();

@@ -90,3 +90,27 @@ test('기본 정수 모드는 뺄셈 결과가 음수가 아니다', () => {
     if (p.op === '-') assert.ok(p.answer >= 0);
   }
 });
+
+test('세로셈 모드는 받아올림·받아내림이 있는 두 자리 문제를 낸다', () => {
+  const gen = createGenerator({ rng: createSeededRng(31) });
+  let plus = 0;
+  let minus = 0;
+
+  for (let i = 0; i < 200; i += 1) {
+    const p = gen.next(3, { twoDigit: true });
+    assert.equal(p.layout, 'column');
+    assert.ok(p.a >= 10 && p.a <= 99);
+    assert.ok(p.b >= 10 && p.b <= 99);
+    assert.equal(p.answer, p.op === '+' ? p.a + p.b : p.a - p.b);
+    if (p.op === '+') {
+      plus += 1;
+      assert.ok((p.a % 10) + (p.b % 10) >= 10, `받아올림 없음: ${p.a} + ${p.b}`);
+    } else {
+      minus += 1;
+      assert.ok(p.a >= p.b);
+      assert.ok(p.a % 10 < p.b % 10, `받아내림 없음: ${p.a} - ${p.b}`);
+    }
+  }
+
+  assert.ok(plus > 10 && minus > 10, `plus ${plus}, minus ${minus}`);
+});

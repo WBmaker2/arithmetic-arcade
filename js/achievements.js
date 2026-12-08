@@ -82,3 +82,42 @@ export function evaluateAchievements(context) {
     }
   });
 }
+
+export const LEARNING_GOALS = [
+  {
+    id: 'beginner',
+    title: '초급',
+    description: '덧셈·뺄셈을 각각 10문제 맞히기',
+    check: ({ opStats }) => (opStats['+']?.correct ?? 0) >= 10 && (opStats['-']?.correct ?? 0) >= 10,
+  },
+  {
+    id: 'intermediate',
+    title: '중급',
+    description: '게임에서 레벨 3 도달하기',
+    check: ({ highScores }) => Math.max(0, ...highScores.map((entry) => entry.level ?? 0)) >= 3,
+  },
+  {
+    id: 'advanced',
+    title: '고급',
+    description: '곱셈·나눗셈을 각각 10문제 맞히기',
+    check: ({ opStats }) => (opStats['×']?.correct ?? 0) >= 10 && (opStats['÷']?.correct ?? 0) >= 10,
+  },
+  {
+    id: 'master',
+    title: '숙련',
+    description: '한 판에서 정답률 90% 넘기',
+    check: ({ stats }) => (stats.bestAccuracy ?? 0) >= 0.9,
+  },
+];
+
+export function evaluateGoals({ opStats = {}, stats = {}, highScores = [] } = {}) {
+  return LEARNING_GOALS.map((goal) => {
+    let achieved = false;
+    try {
+      achieved = goal.check({ opStats, stats, highScores });
+    } catch {
+      achieved = false;
+    }
+    return { id: goal.id, title: goal.title, description: goal.description, achieved };
+  });
+}

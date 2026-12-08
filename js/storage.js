@@ -7,6 +7,8 @@ const NUMBER_MODES = ['integer', 'negative', 'decimal', 'fraction'];
 const DIFFICULTIES = ['auto', 'easy', 'normal', 'hard'];
 const THEMES = ['dark', 'light', 'system'];
 const SOUND_THEMES = ['classic', 'soft', 'retro'];
+const TEXT_SIZES = ['normal', 'large', 'xlarge'];
+const BOX_INTERVALS = [1, 3, 7, 14, 30];
 const MAX_SCORES = 5;
 const MAX_DAYS = 14;
 const MAX_DAILY = 30;
@@ -23,15 +25,23 @@ export const DEFAULT_DATA = {
     difficulty: 'auto',
     theme: 'dark',
     soundTheme: 'classic',
+    textSize: 'normal',
+    playerNames: ['', ''],
   },
   highScores: [],
-  stats: { totalCorrect: 0, totalWrong: 0, bestCombo: 0, plays: 0 },
+  stats: { totalCorrect: 0, totalWrong: 0, bestCombo: 0, plays: 0, bestAccuracy: 0 },
   dailyStats: [],
   daily: {},
   versus: { wins: [0, 0], plays: 0 },
   achievements: {},
   streak: { lastDate: '', days: 0, best: 0 },
   mistakes: [],
+  opStats: {
+    '+': { correct: 0, wrong: 0 },
+    '-': { correct: 0, wrong: 0 },
+    '×': { correct: 0, wrong: 0 },
+    '÷': { correct: 0, wrong: 0 },
+  },
 };
 
 function clone(value) {
@@ -79,6 +89,8 @@ function normalizeMistake(entry) {
     level: Math.max(1, clampCount(entry.level)),
     given: typeof entry.given === 'string' ? entry.given.slice(0, 8) : '',
     date: DATE_PATTERN.test(entry.date ?? '') ? entry.date : '',
+    box: Math.min(BOX_INTERVALS.length, Math.max(1, clampCount(entry.box) || 1)),
+    dueDate: DATE_PATTERN.test(entry.dueDate ?? '') ? entry.dueDate : '',
   };
 
   if (problem.kind === 'fraction') {
@@ -111,6 +123,7 @@ function normalizeDailyStats(value) {
       wrong: clampCount(entry.wrong),
       score: clampCount(entry.score),
       plays: clampCount(entry.plays),
+      byOp: normalizeByOp(entry.byOp),
     });
   }
   return [...map.values()].sort(byDate).slice(-MAX_DAYS);
@@ -148,7 +161,34 @@ function normalizeSettings(raw) {
         : 'auto',
     theme: THEMES.includes(settings.theme) ? settings.theme : 'dark',
     soundTheme: SOUND_THEMES.includes(settings.soundTheme) ? settings.soundTheme : 'classic',
+    textSize: TEXT_SIZES.includes(settings.textSize) ? settings.textSize : 'normal',
+    playerNames: normalizeNames(settings.playerNames),
   };
+}
+
+function normalizeNames(value) {
+  const list = Array.isArray(value) ? value : [];
+  return [0, 1].map((index) => (
+    typeof list[index] === 'string' ? list[index].trim().slice(0, 10) : ''
+  ));
+}
+
+function normalizeByOp(value) {
+  const source = value && typeof value === 'object' ? value : {};
+  const result = {};
+  for (const op of OPS) {
+    const entry = source[op];
+    if (!entry) continue;
+    const correct = clampCount(entry.correct);
+    const wrong = clampCount(entry.wrong);
+    if (correct || wrong) result[op] = { correct, wrong };
+  }
+  return result;
+}
+
+function normalizeOpStats(value) {
+  const sparse = normalizeByOp(value);
+  return Object.fromEntries(OPS.map((op) => [op, sparse[op] ?? { correct: 0, wrong: 0 }]));
 }
 
 export function normalize(raw) {
@@ -171,7 +211,10 @@ export function normalize(raw) {
     totalWrong: clampCount(stats.totalWrong),
     bestCombo: clampCount(stats.bestCombo),
     plays: clampCount(stats.plays),
+    bestAccuracy: Math.min(1, Math.max(0, Number(stats.bestAccuracy) || 0)),
   };
+
+  data.opStats = normalizeOpStats(raw.opStats);
 
   data.dailyStats = normalizeDailyStats(raw.dailyStats);
   data.daily = normalizeDaily(raw.daily);
@@ -296,20 +339,67 @@ export function createStore({
     getMistakes() {
       return clone(read().mistakes);
     },
+    getOpStats() {
+      return clone(read().opStats);
+    },
     addMistakes(list, date = today()) {
       const data = read();
       const map = new Map(data.mistakes.map((item) => [`${item.a}${item.op}${item.b}`, item]));
       for (const entry of list ?? []) {
-        const problem = normalizeMistake({ ...entry, date });
-        if (problem) map.set(`${problem.a}${problem.op}${problem.b}`, problem);
+        const problem = normalizeMistake({
+          ...entry,
+          date,
+          box: 1,
+          dueDate: addDays(date, BOX_INTERVALS[0]),
+        });
+        if (!problem) continue;
+        const key = `${problem.a}${problem.op}${problem.b}`;
+        const existing = map.get(key);
+        if (existing) {
+          existing.given = problem.given;
+          existing.date = date;
+          existing.box = 1;
+          existing.dueDate = problem.dueDate;
+        } else {
+          map.set(key, problem);
+        }
       }
       data.mistakes = [...map.values()].slice(-MAX_MISTAKES);
+      persist();
+      return clone(data.mistakes);
+    },
+    gradeMistakes(problems, outcomes, date = today()) {
+      const data = read();
+      const queue = new Map((problems ?? []).map((problem, index) => [index + 1, problem]));
+      const map = new Map(data.mistakes.map((item) => [`${item.a}${item.op}${item.b}`, item]));
+
+      for (const outcome of outcomes ?? []) {
+        const problem = queue.get(outcome.id);
+        if (!problem || !outcome.accepted) continue;
+        const entry = map.get(`${problem.a}${problem.op}${problem.b}`);
+        if (!entry) continue;
+        entry.box = outcome.correct ? Math.min(BOX_INTERVALS.length, entry.box + 1) : 1;
+        entry.dueDate = addDays(date, BOX_INTERVALS[entry.box - 1]);
+        entry.date = date;
+      }
+
+      data.mistakes = [...map.values()];
       persist();
       return clone(data.mistakes);
     },
     clearMistakes() {
       read().mistakes = [];
       persist();
+    },
+    exportData() {
+      return clone(read());
+    },
+    importData(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      if (!raw.settings && !raw.stats && !raw.highScores) return null;
+      cache = normalize(raw);
+      persist();
+      return clone(cache);
     },
     resetProgress() {
       const data = read();
@@ -321,6 +411,7 @@ export function createStore({
       data.achievements = {};
       data.streak = { lastDate: '', days: 0, best: 0 };
       data.mistakes = [];
+      data.opStats = normalizeOpStats({});
       persist();
       return clone(data);
     },
@@ -340,17 +431,39 @@ export function createStore({
       data.stats.totalCorrect += clampCount(summary.correct);
       data.stats.totalWrong += clampCount(summary.wrong);
       data.stats.bestCombo = Math.max(data.stats.bestCombo, clampCount(summary.maxCombo));
+      data.stats.bestAccuracy = Math.max(
+        data.stats.bestAccuracy,
+        Math.min(1, Math.max(0, Number(summary.accuracy) || 0)),
+      );
 
       const todayKey = today();
       let day = data.dailyStats.find((entry) => entry.date === todayKey);
       if (!day) {
-        day = { date: todayKey, correct: 0, wrong: 0, score: 0, plays: 0 };
+        day = { date: todayKey, correct: 0, wrong: 0, score: 0, plays: 0, byOp: {} };
         data.dailyStats.push(day);
       }
       day.correct += clampCount(summary.correct);
       day.wrong += clampCount(summary.wrong);
       day.score += clampCount(summary.score);
       day.plays += 1;
+
+      const byOp = summary.byOp && typeof summary.byOp === 'object' ? summary.byOp : {};
+      for (const op of OPS) {
+        const entry = byOp[op];
+        if (!entry) continue;
+        const correct = clampCount(entry.correct);
+        const wrong = clampCount(entry.wrong);
+        if (!correct && !wrong) continue;
+
+        data.opStats[op].correct += correct;
+        data.opStats[op].wrong += wrong;
+
+        const dayOp = day.byOp[op] ?? { correct: 0, wrong: 0 };
+        dayOp.correct += correct;
+        dayOp.wrong += wrong;
+        day.byOp[op] = dayOp;
+      }
+
       data.dailyStats.sort(byDate);
       trimDays(data);
 

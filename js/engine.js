@@ -38,6 +38,8 @@ function createState() {
     players: null,
     currentPlayer: 0,
     mistakes: [],
+    opStats: {},
+    outcomes: [],
   };
 }
 
@@ -55,6 +57,7 @@ export function createGame({
     numberMode: 'integer',
     timeScale: 1,
     queue: null,
+    twoDigit: false,
   };
   let state = createState();
 
@@ -66,6 +69,7 @@ export function createGame({
       : generator.next(state.level, {
           ops: session.ops ?? undefined,
           numberMode: session.numberMode,
+          twoDigit: session.twoDigit,
         });
     const untimed = session.mode === 'practice' || session.mode === 'review';
     state.timeLimitMs = untimed
@@ -125,6 +129,7 @@ export function createGame({
       accuracy: accuracy(state.correct, state.wrong),
       level: state.level,
       mode: session.mode,
+      byOp: JSON.parse(JSON.stringify(state.opStats)),
     };
 
     if (session.mode === 'versus' && state.players) {
@@ -145,7 +150,12 @@ export function createGame({
     if (session.mode === 'versus') saveCurrentPlayer();
     state.status = 'over';
     state.lastResult = null;
-    emit({ type: 'over', summary: getSummary(), mistakes: state.mistakes.map((item) => ({ ...item })) });
+    emit({
+      type: 'over',
+      summary: getSummary(),
+      mistakes: state.mistakes.map((item) => ({ ...item })),
+      outcomes: state.outcomes.map((item) => ({ ...item })),
+    });
   }
 
   function resolve(correct, reason, given = '') {
@@ -153,6 +163,11 @@ export function createGame({
     const timeLeftMs = Number.isFinite(state.deadline)
       ? Math.max(0, state.deadline - now())
       : 0;
+
+    const bucket = state.opStats[problem.op] ?? { correct: 0, wrong: 0 };
+    bucket[correct ? 'correct' : 'wrong'] += 1;
+    state.opStats[problem.op] = bucket;
+    state.outcomes.push({ id: problem.id, correct, accepted: true });
 
     if (correct) {
       state.correct += 1;
@@ -221,6 +236,7 @@ export function createGame({
       queue: Array.isArray(options.problems)
         ? options.problems.map((item, index) => ({ ...item, id: index + 1 }))
         : null,
+      twoDigit: options.twoDigit === true,
     };
     if (session.queue) session.maxProblems = session.queue.length;
     generator = createGenerator({ rng: options.rng ?? rng });

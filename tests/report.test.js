@@ -59,3 +59,37 @@ test('activeStreak은 오늘 또는 어제까지 이어진 연속 일수만 센�
   assert.equal(activeStreak({ lastDate: '2026-12-06', days: 3 }, '2026-12-07'), 3);
   assert.equal(activeStreak({ lastDate: '2026-12-05', days: 3 }, '2026-12-07'), 0);
 });
+
+test('summarizeWeek는 이번 주 가장 많이 틀린 연산을 찾는다', () => {
+  const stats = [
+    {
+      date: '2026-12-06',
+      correct: 3,
+      wrong: 1,
+      score: 30,
+      plays: 1,
+      byOp: { '+': { correct: 3, wrong: 0 }, '÷': { correct: 0, wrong: 1 } },
+    },
+    {
+      date: '2026-12-07',
+      correct: 3,
+      wrong: 3,
+      score: 20,
+      plays: 1,
+      byOp: { '+': { correct: 1, wrong: 1 }, '÷': { correct: 1, wrong: 2 } },
+    },
+  ];
+  const report = summarizeWeek(stats, '2026-12-07');
+  assert.deepEqual(report.byOp['+'], { correct: 4, wrong: 1 });
+  assert.deepEqual(report.byOp['÷'], { correct: 1, wrong: 3 });
+  assert.equal(report.weakest.op, '÷');
+  assert.equal(report.weakest.wrong, 3);
+});
+
+test('summarizeWeek는 오답이 없으면 약점을 비운다', () => {
+  const report = summarizeWeek(
+    [{ date: '2026-12-07', correct: 5, wrong: 0, score: 50, plays: 1, byOp: { '+': { correct: 5, wrong: 0 } } }],
+    '2026-12-07',
+  );
+  assert.equal(report.weakest, null);
+});

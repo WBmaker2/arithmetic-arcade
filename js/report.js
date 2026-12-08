@@ -59,6 +59,7 @@ export function summarizeWeek(dailyStats = [], endDate = dateKey(), days = 7) {
       wrong: entry.wrong ?? 0,
       score: entry.score ?? 0,
       plays: entry.plays ?? 0,
+      byOp: entry.byOp ?? {},
     });
   }
 
@@ -73,11 +74,30 @@ export function summarizeWeek(dailyStats = [], endDate = dateKey(), days = 7) {
   );
 
   const answered = totals.correct + totals.wrong;
+
+  const byOp = {};
+  for (const day of list) {
+    for (const [op, counts] of Object.entries(day.byOp ?? {})) {
+      const target = byOp[op] ?? { correct: 0, wrong: 0 };
+      target.correct += counts.correct ?? 0;
+      target.wrong += counts.wrong ?? 0;
+      byOp[op] = target;
+    }
+  }
+
+  let weakest = null;
+  for (const [op, counts] of Object.entries(byOp)) {
+    if (counts.wrong === 0) continue;
+    if (!weakest || counts.wrong > weakest.wrong) weakest = { op, ...counts };
+  }
+
   return {
     start: list[0].date,
     end: endDate,
     days: list,
     totals,
+    byOp,
+    weakest,
     accuracy: answered ? totals.correct / answered : 0,
     activeDays: list.filter((day) => day.plays > 0).length,
   };

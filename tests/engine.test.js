@@ -390,3 +390,24 @@ test('틀린 문제는 입력한 답과 함께 결과 이벤트로 돌려준다'
   assert.equal(over.mistakes[0].given, String(state.problem.answer + 1));
   assert.equal(h.game.getState().mistakes.length, 1);
 });
+
+test('연산별 정답·오답과 문제 결과를 요약에 담는다', () => {
+  const h = setup();
+  h.game.start({ mode: 'daily', maxProblems: 2 });
+  h.advance(COUNTDOWN_MS);
+
+  const first = h.game.getState().problem;
+  h.game.submit(String(first.answer));
+  h.advance(FEEDBACK_CORRECT_MS);
+
+  const second = h.game.getState().problem;
+  h.game.submit(String(second.answer + 1));
+  h.advance(FEEDBACK_WRONG_MS);
+
+  const over = h.events.filter((event) => event.type === 'over').at(-1);
+  assert.deepEqual(over.summary.byOp['+'], { correct: 1, wrong: 1 });
+  assert.deepEqual(over.outcomes, [
+    { id: 1, correct: true, accepted: true },
+    { id: 2, correct: false, accepted: true },
+  ]);
+});

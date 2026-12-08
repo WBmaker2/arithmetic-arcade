@@ -59,6 +59,13 @@ export function createUI(root = document) {
     mistakesList: $('#mistakes-list'),
     mistakesEmpty: $('#mistakes-empty'),
     btnMistakesPractice: $('#btn-mistakes-practice'),
+    opStats: $('#op-stats'),
+    goalList: $('#goal-list'),
+    btnWeakPractice: $('#btn-weak-practice'),
+    reportWeakRow: $('#report-weak-row'),
+    reportWeak: $('#report-weak'),
+    versusName1: $('#versus-name-1'),
+    versusName2: $('#versus-name-2'),
     reportRange: $('#report-range'),
     reportPlays: $('#report-plays'),
     reportCorrect: $('#report-correct'),
@@ -82,6 +89,7 @@ export function createUI(root = document) {
   let lastProblemId = 0;
   let lastCountdown = null;
   let announceTimer = 0;
+  let playerNames = ['', ''];
 
   function screenElement(name) {
     return els.screens.find((element) => element.dataset.screen === name);
@@ -114,7 +122,12 @@ export function createUI(root = document) {
       lastProblemId = 0;
       lastCountdown = null;
       els.problemText.textContent = '준비…';
+      els.problemText.classList.remove('is-column');
       els.problemCard.classList.remove('is-correct', 'is-wrong', 'is-entering');
+    },
+
+    setPlayerNames(names) {
+      playerNames = [names?.[0] ?? '', names?.[1] ?? ''];
     },
 
     setBanner(text) {
@@ -167,16 +180,31 @@ export function createUI(root = document) {
       if (state.mode === 'versus' && state.players) {
         els.versusHud.hidden = false;
         const [p1, p2] = state.players;
-        els.versusP1.textContent = `P1 · ${formatScore(p1.score)}점 · ${'❤'.repeat(p1.lives)}`;
-        els.versusP2.textContent = `P2 · ${formatScore(p2.score)}점 · ${'❤'.repeat(p2.lives)}`;
-        els.versusTurn.textContent = `플레이어 ${state.currentPlayer + 1} 차례`;
+        const name1 = playerNames[0] || 'P1';
+        const name2 = playerNames[1] || 'P2';
+        els.versusP1.textContent = `${name1} · ${formatScore(p1.score)}점 · ${'❤'.repeat(p1.lives)}`;
+        els.versusP2.textContent = `${name2} · ${formatScore(p2.score)}점 · ${'❤'.repeat(p2.lives)}`;
+        els.versusTurn.textContent = `${state.currentPlayer === 0 ? name1 : name2} 차례`;
       } else {
         els.versusHud.hidden = true;
       }
 
       if (state.problem && state.problem.id !== lastProblemId) {
         lastProblemId = state.problem.id;
-        els.problemText.textContent = `${state.problem.a} ${state.problem.op} ${state.problem.b} = ?`;
+        if (state.problem.layout === 'column') {
+          const a = String(state.problem.a);
+          const b = String(state.problem.b);
+          const width = Math.max(a.length, b.length) + 1;
+          els.problemText.textContent = [
+            a.padStart(width),
+            `${state.problem.op === '+' ? '+' : '−'}${b.padStart(width - 1)}`,
+            '─'.repeat(width),
+          ].join('\n');
+          els.problemText.classList.add('is-column');
+        } else {
+          els.problemText.textContent = `${state.problem.a} ${state.problem.op} ${state.problem.b} = ?`;
+          els.problemText.classList.remove('is-column');
+        }
         els.problemCard.classList.remove('is-entering');
         void els.problemCard.offsetWidth;
         els.problemCard.classList.add('is-entering');
@@ -260,6 +288,8 @@ export function createUI(root = document) {
       els.versusStats.hidden = !versus;
       if (versus) {
         const [p1, p2] = summary.players;
+        els.versusName1.textContent = playerNames[0] || '플레이어 1';
+        els.versusName2.textContent = playerNames[1] || '플레이어 2';
         els.versusResult1.textContent = `${formatScore(p1.score)}점 · 정답 ${p1.correct} · 라이프 ${p1.lives}`;
         els.versusResult2.textContent = `${formatScore(p2.score)}점 · 정답 ${p2.correct} · 라이프 ${p2.lives}`;
       }
@@ -322,11 +352,15 @@ export function createUI(root = document) {
         : '0판';
     },
 
-    renderMistakes(list) {
+    renderMistakes(list, today = '') {
       els.mistakesList.replaceChildren();
       els.mistakesEmpty.hidden = list.length > 0;
       els.btnMistakesPractice.hidden = list.length === 0;
-      els.btnMistakesPractice.textContent = `오답 ${list.length}개 다시 풀기`;
+
+      const due = list.filter((item) => !item.dueDate || !today || item.dueDate <= today).length;
+      els.btnMistakesPractice.textContent = due > 0
+        ? `오늘 복습 ${due}개 풀기`
+        : `전체 ${list.length}개 풀기`;
 
       const shown = list.slice(-6).reverse();
       for (const item of shown) {
@@ -338,7 +372,11 @@ export function createUI(root = document) {
 
         const given = document.createElement('span');
         given.className = 'mistake__given';
-        given.textContent = item.given ? `내 답 ${item.given}` : '시간 초과';
+        const parts = [item.given ? `내 답 ${item.given}` : '시간 초과'];
+        if (item.dueDate) {
+          parts.push(item.dueDate <= today ? '오늘 복습' : `${item.dueDate.slice(5).replace('-', '/')} 복습`);
+        }
+        given.textContent = parts.join(' · ');
 
         row.append(problem, given);
         els.mistakesList.append(row);
@@ -349,6 +387,60 @@ export function createUI(root = document) {
         more.className = 'mistake mistake--more';
         more.textContent = `외 ${list.length - shown.length}개`;
         els.mistakesList.append(more);
+      }
+    },
+
+    renderOpStats(opStats, weakestOp = null) {
+      els.opStats.replaceChildren();
+
+      for (const op of ['+', '-', '×', '÷']) {
+        const entry = opStats[op] ?? { correct: 0, wrong: 0 };
+        const total = entry.correct + entry.wrong;
+        const ratio = total ? entry.correct / total : 0;
+
+        const item = document.createElement('li');
+        item.className = 'op-stat';
+
+        const label = document.createElement('span');
+        label.className = 'op-stat__op';
+        label.textContent = op;
+
+        const track = document.createElement('span');
+        track.className = 'op-stat__track';
+        const fill = document.createElement('span');
+        fill.className = 'op-stat__fill';
+        fill.style.width = `${Math.round(ratio * 100)}%`;
+        track.append(fill);
+
+        const value = document.createElement('span');
+        value.className = 'op-stat__value';
+        value.textContent = total ? `${Math.round(ratio * 100)}% (${entry.correct}/${total})` : '기록 없음';
+
+        item.append(label, track, value);
+        els.opStats.append(item);
+      }
+
+      els.btnWeakPractice.hidden = !weakestOp;
+      els.btnWeakPractice.dataset.op = weakestOp ?? '';
+    },
+
+    renderGoals(goals) {
+      els.goalList.replaceChildren();
+
+      for (const goal of goals) {
+        const item = document.createElement('li');
+        item.className = `goal${goal.achieved ? ' is-done' : ''}`;
+
+        const title = document.createElement('p');
+        title.className = 'goal__title';
+        title.textContent = `${goal.achieved ? '✅' : '⬜'} ${goal.title}`;
+
+        const desc = document.createElement('p');
+        desc.className = 'goal__desc';
+        desc.textContent = goal.description;
+
+        item.append(title, desc);
+        els.goalList.append(item);
       }
     },
 
@@ -392,6 +484,14 @@ export function createUI(root = document) {
       els.reportAccuracy.textContent = `${Math.round(report.accuracy * 100)}%`;
       els.reportScore.textContent = formatScore(report.totals.score);
       els.reportStreak.textContent = streak > 0 ? `${streak}일` : '0일';
+
+      if (report.weakest) {
+        const names = { '+': '덧셈', '-': '뺄셈', '×': '곱셈', '÷': '나눗셈' };
+        els.reportWeakRow.hidden = false;
+        els.reportWeak.textContent = `${names[report.weakest.op] ?? report.weakest.op} · 오답 ${report.weakest.wrong}개`;
+      } else {
+        els.reportWeakRow.hidden = true;
+      }
       els.reportEmpty.hidden = report.activeDays > 0;
       els.reportDays.replaceChildren();
 
@@ -463,6 +563,11 @@ export function createUI(root = document) {
       for (const input of form.querySelectorAll('input[name="soundTheme"]')) {
         input.checked = input.value === settings.soundTheme;
       }
+      for (const input of form.querySelectorAll('input[name="textSize"]')) {
+        input.checked = input.value === settings.textSize;
+      }
+      form.elements.player1.value = settings.playerNames?.[0] ?? '';
+      form.elements.player2.value = settings.playerNames?.[1] ?? '';
     },
 
     readSettingsForm() {
@@ -475,6 +580,8 @@ export function createUI(root = document) {
         difficulty: form.querySelector('input[name="difficulty"]:checked')?.value ?? 'auto',
         theme: form.querySelector('input[name="theme"]:checked')?.value ?? 'dark',
         soundTheme: form.querySelector('input[name="soundTheme"]:checked')?.value ?? 'classic',
+        textSize: form.querySelector('input[name="textSize"]:checked')?.value ?? 'normal',
+        playerNames: [form.elements.player1.value, form.elements.player2.value],
       };
     },
 

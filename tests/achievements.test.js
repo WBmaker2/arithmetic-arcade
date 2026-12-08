@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACHIEVEMENTS, evaluateAchievements } from '../js/achievements.js';
+import { ACHIEVEMENTS, evaluateAchievements, evaluateGoals } from '../js/achievements.js';
 
 function makeData(overrides = {}) {
   return {
@@ -67,4 +67,29 @@ test('3일 연속 배지는 오늘 또는 어제까지 이어졌을 때만 준�
 
 test('데이터가 비어 있어도 오류 없이 동작한다', () => {
   assert.deepEqual(evaluateAchievements({ summary: null, data: {}, today: '2026-12-07' }), []);
+});
+
+test('학습 목표는 기록에 따라 달성된다', () => {
+  const none = evaluateGoals({});
+  assert.equal(none.length, 4);
+  assert.ok(none.every((goal) => !goal.achieved));
+
+  const goals = evaluateGoals({
+    opStats: {
+      '+': { correct: 10, wrong: 0 },
+      '-': { correct: 12, wrong: 1 },
+      '×': { correct: 10, wrong: 3 },
+      '÷': { correct: 11, wrong: 2 },
+    },
+    stats: { bestAccuracy: 0.91 },
+    highScores: [{ level: 4 }],
+  });
+  assert.ok(goals.every((goal) => goal.achieved), JSON.stringify(goals));
+
+  const partial = evaluateGoals({
+    opStats: { '+': { correct: 10, wrong: 0 } },
+    stats: { bestAccuracy: 0.5 },
+    highScores: [],
+  });
+  assert.equal(partial.filter((goal) => goal.achieved).length, 0);
 });

@@ -172,13 +172,43 @@ export function createGenerator({ rng = Math.random, now = Date.now } = {}) {
     };
   }
 
-  function build(op, level, min, max, numberMode) {
+  function buildColumn(op) {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const first = randInt(rng, 10, 99);
+      const second = randInt(rng, 10, 99);
+      if (op === '+' && (first % 10) + (second % 10) < 10) continue;
+      if (op === '-' && (first < second || first % 10 >= second % 10)) continue;
+      return {
+        a: first,
+        b: second,
+        op,
+        answer: op === '+' ? first + second : first - second,
+        kind: 'integer',
+        layout: 'column',
+      };
+    }
+
+    let first = randInt(rng, 10, 99);
+    let second = randInt(rng, 10, 99);
+    if (op === '-' && first < second) [first, second] = [second, first];
+    return {
+      a: first,
+      b: second,
+      op,
+      answer: op === '+' ? first + second : first - second,
+      kind: 'integer',
+      layout: 'column',
+    };
+  }
+
+  function build(op, level, min, max, numberMode, twoDigit) {
+    if (twoDigit && (op === '+' || op === '-')) return buildColumn(op);
     if (numberMode === 'fraction') return buildFraction(op);
     if (numberMode === 'decimal') return buildDecimal(op, min, max);
     return buildInteger(op, min, max, numberMode === 'negative');
   }
 
-  function next(level, { ops, avoidTrivial = true, numberMode = 'integer' } = {}) {
+  function next(level, { ops, avoidTrivial = true, numberMode = 'integer', twoDigit = false } = {}) {
     const row = difficultyFor(level);
     const allowed = Array.isArray(ops) && ops.length
       ? row.ops.filter((op) => ops.includes(op))
@@ -194,7 +224,7 @@ export function createGenerator({ rng = Math.random, now = Date.now } = {}) {
     let problem = null;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       const op = pool[randInt(rng, 0, pool.length - 1)];
-      const candidate = build(op, level, row.min, row.max, numberMode);
+      const candidate = build(op, level, row.min, row.max, numberMode, twoDigit);
       if (avoidTrivial && isTrivial(candidate)) continue;
       if (history.includes(signature(candidate))) continue;
       problem = candidate;
@@ -203,7 +233,7 @@ export function createGenerator({ rng = Math.random, now = Date.now } = {}) {
 
     if (!problem) {
       const op = pool[randInt(rng, 0, pool.length - 1)];
-      problem = build(op, level, row.min, row.max, numberMode);
+      problem = build(op, level, row.min, row.max, numberMode, twoDigit);
     }
 
     return finish(problem, level);

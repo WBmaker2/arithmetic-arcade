@@ -222,3 +222,60 @@ test('기록 초기화는 설정은 두고 진행 기록만 지운다', () => {
   assert.deepEqual(store.getStreak(), { lastDate: '', days: 0, best: 0 });
   assert.deepEqual(store.getMistakes(), []);
 });
+
+test('연산별 통계를 요약에서 누적한다', () => {
+  const store = createStore({ backend: memoryBackend(), today: () => '2026-12-08' });
+  store.recordPlay({
+    ...play(),
+    byOp: { '+': { correct: 3, wrong: 1 }, '÷': { correct: 0, wrong: 2 } },
+  });
+
+  const stats = store.getOpStats();
+  assert.deepEqual(stats['+'], { correct: 3, wrong: 1 });
+  assert.deepEqual(stats['÷'], { correct: 0, wrong: 2 });
+  assert.deepEqual(stats['×'], { correct: 0, wrong: 0 });
+  assert.deepEqual(store.getDailyStats()[0].byOp['+'], { correct: 3, wrong: 1 });
+});
+
+test('오답 노트는 복습 결과에 따라 다음 복습일을 정한다', () => {
+  const store = createStore({ backend: memoryBackend(), today: () => '2026-12-08' });
+  store.addMistakes([{ a: 3, b: 4, op: '+', answer: 7, given: '8', kind: 'integer', level: 1 }]);
+
+  let [entry] = store.getMistakes();
+  assert.equal(entry.box, 1);
+  assert.equal(entry.dueDate, '2026-12-09');
+
+  store.gradeMistakes([entry], [{ id: 1, correct: true, accepted: true }], '2026-12-09');
+  [entry] = store.getMistakes();
+  assert.equal(entry.box, 2);
+  assert.equal(entry.dueDate, '2026-12-12');
+
+  store.gradeMistakes([entry], [{ id: 1, correct: false, accepted: true }], '2026-12-12');
+  [entry] = store.getMistakes();
+  assert.equal(entry.box, 1);
+  assert.equal(entry.dueDate, '2026-12-13');
+});
+
+test('내보낸 기록을 다시 가져올 수 있다', () => {
+  const store = createStore({ backend: memoryBackend(), today: () => '2026-12-08' });
+  store.recordPlay(play({ score: 120 }));
+  store.saveSettings({ theme: 'light' });
+  const exported = store.exportData();
+
+  const other = createStore({ backend: memoryBackend() });
+  assert.equal(other.importData(exported).settings.theme, 'light');
+  assert.equal(other.bestScore(), 120);
+  assert.equal(other.importData({ nope: true }), null);
+});
+
+test('글자 크기와 플레이어 이름을 저장한다', () => {
+  const store = createStore({ backend: memoryBackend() });
+  store.saveSettings({ textSize: 'large', playerNames: ['민수', '지희'] });
+  assert.equal(store.getSettings().textSize, 'large');
+  assert.deepEqual(store.getSettings().playerNames, ['민수', '지희']);
+
+  store.saveSettings({ playerNames: ['아주아주긴이름입니다요', 7] });
+  const names = store.getSettings().playerNames;
+  assert.equal(names[0].length, 10);
+  assert.equal(names[1], '');
+});
