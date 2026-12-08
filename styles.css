@@ -356,6 +356,7 @@ button { cursor: pointer; }
 
 .card {
   position: relative;
+  margin-top: auto;
   min-height: 174px;
   padding: 20px;
   display: flex;
@@ -387,7 +388,7 @@ button { cursor: pointer; }
 .feedback[hidden] { display: none; }
 
 .keypad {
-  margin-top: auto;
+  margin-top: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
@@ -414,15 +415,34 @@ button { cursor: pointer; }
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgb(9 11 22 / 62%);
   z-index: 15;
+  pointer-events: none;
+  background: rgb(9 11 22 / 45%);
 }
 .countdown[hidden] { display: none; }
 .countdown span {
-  font-size: clamp(5rem, 26vw, 8.125rem);
+  display: grid;
+  place-items: center;
+  min-width: 128px;
+  min-height: 128px;
+  padding: 12px;
+  border: 2px solid var(--amber);
+  border-radius: 30px;
+  background: var(--surface);
+  box-shadow: 0 0 0 6px rgb(255 200 87 / 10%), var(--shadow), 0 0 40px rgb(255 200 87 / 25%);
+  font-size: clamp(3.25rem, 17vw, 4.75rem);
   font-weight: 900;
+  line-height: 1;
   color: var(--amber);
-  text-shadow: 0 0 40px rgb(255 200 87 / 45%);
+  text-shadow: 0 0 28px rgb(255 200 87 / 45%);
+  animation: countdown-pop 1s ease-out infinite;
+}
+@keyframes countdown-pop {
+  0% { transform: scale(0.72); opacity: 0; }
+  18% { transform: scale(1.05); opacity: 1; }
+  32% { transform: scale(1); }
+  88% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1.02); opacity: 0; }
 }
 
 .title { margin: 0; font-size: clamp(1.875rem, 9vw, 2.625rem); }
@@ -579,6 +599,7 @@ button { cursor: pointer; }
   color: var(--text);
 }
 .dialog::backdrop { background: rgb(6 8 18 / 72%); }
+.dialog:not([open]) { display: none; }
 .dialog__body { flex: 1; min-height: 0; padding: 20px 20px 8px; overflow-y: auto; }
 .dialog__actions { padding: 12px 20px 20px; }
 .dialog h2 { margin: 0 0 14px; font-size: 1.5rem; }
@@ -755,6 +776,7 @@ button { cursor: pointer; }
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
+  .countdown span { animation: none; opacity: 1; transform: none; }
 }
 
 @media (forced-colors: active) {
