@@ -296,7 +296,7 @@ button { cursor: pointer; }
   border: 0;
 }
 
-.hud { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 8px; }
+.hud { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 8px; margin-top: auto; }
 .hud__cell {
   margin: 0;
   padding: 10px 12px;
@@ -356,7 +356,6 @@ button { cursor: pointer; }
 
 .card {
   position: relative;
-  margin-top: auto;
   min-height: 174px;
   padding: 20px;
   display: flex;
@@ -389,6 +388,7 @@ button { cursor: pointer; }
 
 .keypad {
   margin-top: 0;
+  margin-bottom: auto;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
